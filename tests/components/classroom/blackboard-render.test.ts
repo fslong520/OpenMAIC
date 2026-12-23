@@ -21,9 +21,7 @@ describe('blackboard dialog text rendering', () => {
       defaultColor: '#ff0000',
     } as never;
 
-    const markup = renderToStaticMarkup(
-      createElement(BlackboardElementView, { element }),
-    );
+    const markup = renderToStaticMarkup(createElement(BlackboardElementView, { element }));
     expect(markup).not.toContain('<script>');
     expect(markup).not.toContain('onerror=');
     expect(markup).toContain('&lt;script&gt;');
