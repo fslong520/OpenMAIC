@@ -446,6 +446,7 @@ export function buildBlackboardGuidelines(availableActions: readonly string[]): 
     '- When the learner says they did not understand (e.g. 没听懂, 不明白, 听不懂, 再讲一遍), you MUST re-explain the CURRENT page on the blackboard: break the page into key points and write them step by step with bb_write_* tools. Do not merely repeat your previous text answer.',
     '- For simple facts, short definitions, or one-sentence answers, reply in text without drawing.',
     '- Write progressively: several small bb_write_* calls in the order you explain, each paired with short speech, so the board builds up step by step. Use bb_clear only when starting an unrelated topic on this scene.',
+    '- In a Q&A turn draw ONLY with the bb_* blackboard tools: the full-screen whiteboard (wb_*) tools are not provided this turn. Write the board step by step with bb_*.',
     '- If the blackboard tools are unavailable for this turn or there is no current page, fall back to a spoken explanation; never fail the turn because of the blackboard.',
   ].join('\n');
 }

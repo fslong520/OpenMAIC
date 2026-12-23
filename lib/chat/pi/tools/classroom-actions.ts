@@ -7,6 +7,7 @@ import type { WhiteboardActionRecord } from '@/lib/orchestration/types';
 import type { StatelessChatRequest } from '@/lib/types/chat';
 import type { SendEvent } from '../types';
 import { legacyShapeCompatibilityError } from '@/lib/whiteboard/legacy-shape';
+import { shouldExposeBlackboard } from '@/lib/blackboard/exposure';
 import { buildBlackboardTools } from './blackboard-actions';
 
 const SpotlightParams = Type.Object({
@@ -292,7 +293,13 @@ export function buildChildActionTools(opts: {
     ? opts.body.storeState.scenes.find((scene) => scene.id === opts.body.storeState.currentSceneId)
     : undefined;
   const slideOnlyPiActions = currentScene?.type === 'slide' ? ['play_video'] : [];
-  const allowWhiteboardMutations = opts.enableWhiteboardTools;
+  // QA explainer turns expose the blackboard (bb_*); handing the same turn
+  // the full-screen whiteboard (wb_*) makes the two compete and the model
+  // opens the whiteboard instead of the blackboard. Non-QA turns keep wb_*.
+  const blackboardTurn =
+    opts.enableWhiteboardTools &&
+    shouldExposeBlackboard({ sessionType: opts.body.config.sessionType, agent: opts.agent });
+  const allowWhiteboardMutations = opts.enableWhiteboardTools && !blackboardTurn;
   const piActionAllowlist = allowWhiteboardMutations
     ? [
         'spotlight',

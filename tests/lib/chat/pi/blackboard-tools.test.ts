@@ -128,6 +128,36 @@ describe('blackboard tool dispatch', () => {
   });
 });
 
+describe('whiteboard/blackboard competition (QA explainer turns)', () => {
+  const wbTeacher = {
+    ...bareTeacher,
+    allowedActions: ['spotlight', 'laser', 'wb_open', 'wb_draw_text', 'wb_clear'],
+  } as unknown as AgentConfig;
+
+  it('QA explainer turn exposes bb_* and strips wb_* (legacy path)', async () => {
+    const tools = await buildTools({ enableWhiteboardTools: true, agent: wbTeacher });
+    const names = tools.map((tool) => tool.name);
+    for (const bb of BLACKBOARD_ACTIONS) expect(names).toContain(bb);
+    expect(names).toContain('spotlight'); // non-whiteboard actions stay
+    expect(names).not.toContain('wb_open');
+    expect(names).not.toContain('wb_draw_text');
+    expect(names).not.toContain('wb_clear');
+  });
+
+  it('non-QA turn keeps wb_* and gets no bb_* (legacy path)', async () => {
+    const tools = await buildTools({
+      enableWhiteboardTools: true,
+      agent: wbTeacher,
+      body: makeBody('scene-1', 'discussion'),
+    });
+    const names = tools.map((tool) => tool.name);
+    expect(names).toContain('wb_open');
+    expect(names).toContain('wb_draw_text');
+    expect(names).toContain('wb_clear');
+    for (const bb of BLACKBOARD_ACTIONS) expect(names).not.toContain(bb);
+  });
+});
+
 describe('blackboard exposure gate (QA session + explainer role only)', () => {
   const student = { ...bareTeacher, role: 'student' } as unknown as AgentConfig;
   const assistant = { ...bareTeacher, role: 'assistant' } as unknown as AgentConfig;

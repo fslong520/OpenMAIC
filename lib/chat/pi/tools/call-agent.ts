@@ -53,6 +53,7 @@ import {
 } from './classroom-actions';
 import { buildNativeSpotlightTool } from './native-spotlight';
 import { buildNativeWhiteboardTools } from './native-whiteboard';
+import { shouldExposeBlackboard } from '@/lib/blackboard/exposure';
 import { buildBlackboardTools } from './blackboard-actions';
 import { createNativeWhiteboardObservation } from '../whiteboard-observation';
 import { legacyShapeCompatibilityError } from '@/lib/whiteboard/legacy-shape';
@@ -761,7 +762,12 @@ export function buildCallAgentTool(opts: {
                   }),
                 ]
               : []),
-            ...(opts.nativeWhiteboardService && opts.nativeWhiteboardStageId
+            ...(opts.nativeWhiteboardService &&
+            opts.nativeWhiteboardStageId &&
+            !(
+              opts.enableWhiteboardTools &&
+              shouldExposeBlackboard({ sessionType: opts.body.config.sessionType, agent })
+            )
               ? buildNativeWhiteboardTools({
                   agent,
                   messageId,

@@ -211,6 +211,8 @@ function makeHarness(
       elementIds: readonly string[];
     };
     body?: StatelessChatRequest;
+    nativeWhiteboardService?: unknown;
+    nativeWhiteboardStageId?: string;
 
     abortController?: AbortController;
   } = {},
@@ -239,6 +241,12 @@ function makeHarness(
 
     enableWhiteboardTools: true,
     childRuntimeMode: 'native',
+    ...(options.nativeWhiteboardService
+      ? {
+          nativeWhiteboardService: options.nativeWhiteboardService as never,
+          nativeWhiteboardStageId: options.nativeWhiteboardStageId ?? 'stage-1',
+        }
+      : {}),
     enableNativeChildSpotlight: options.spotlightEnabled ?? true,
     nativeWebSearchConfig: options.nativeWebSearchConfig,
     requestStartCurrentScene:
@@ -1163,5 +1171,39 @@ describe('Native Child production consumer', () => {
     expect(result.details).toMatchObject({
       nativeChildRun: { attemptCount: 1, executionCount: 0, dispatchedActionCount: 0 },
     });
+  });
+});
+
+describe('native whiteboard/blackboard competition', () => {
+  const whiteboardService = {
+    read: async () => ({ lastSeq: 0, whiteboard: { elements: [] } }),
+  } as never;
+
+  it('QA explainer turn gets bb_* but no wb_* even with a whiteboard service', async () => {
+    useResponses([[{ type: 'text-delta', text: 'ok' }, finish('stop')]]);
+    const harness = makeHarness({
+      nativeWhiteboardService: whiteboardService,
+      nativeWhiteboardStageId: 'stage-1',
+    });
+    const result = await execute(harness);
+    const names =
+      (result as { details?: { availableToolNames?: string[] } }).details?.availableToolNames ?? [];
+    expect(names).toContain('bb_write_text');
+    expect(names.some((name) => name.startsWith('wb_'))).toBe(false);
+  });
+
+  it('non-QA turn keeps wb_* and gets no bb_* (native path)', async () => {
+    useResponses([[{ type: 'text-delta', text: 'ok' }, finish('stop')]]);
+    const base = makeBody();
+    const harness = makeHarness({
+      nativeWhiteboardService: whiteboardService,
+      nativeWhiteboardStageId: 'stage-1',
+      body: { ...base, config: { ...base.config, sessionType: 'discussion' } },
+    });
+    const result = await execute(harness);
+    const names =
+      (result as { details?: { availableToolNames?: string[] } }).details?.availableToolNames ?? [];
+    expect(names.some((name) => name.startsWith('wb_'))).toBe(true);
+    expect(names).not.toContain('bb_write_text');
   });
 });
