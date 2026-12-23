@@ -103,6 +103,15 @@ describe('buildBlackboardElement', () => {
       }),
     ).toMatch(/1000 characters/);
     expect(
+      validateBlackboardParams('bb_write_code', {
+        language: 'python',
+        code: 'ok',
+        x: 0,
+        y: 0,
+        fileName: 'x'.repeat(129),
+      }),
+    ).toMatch(/fileName must be/);
+    expect(
       validateBlackboardParams('bb_write_code', { language: 'python', code: 'ok', x: 0, y: 0 }),
     ).toBeNull();
   });

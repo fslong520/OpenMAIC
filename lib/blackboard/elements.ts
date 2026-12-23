@@ -174,6 +174,8 @@ export function validateBlackboardParams(
       if (codeLines.length > 500) return 'bb_write_code: code must be at most 500 lines.';
       if (codeLines.some((line) => line.length > 1000))
         return 'bb_write_code: each line must be at most 1000 characters.';
+      if (p.fileName !== undefined && (typeof p.fileName !== 'string' || p.fileName.length > 128))
+        return 'bb_write_code: fileName must be a string of at most 128 characters.';
       if (!finite(p.x) || !finite(p.y)) return 'bb_write_code: x and y must be finite numbers.';
       if (p.width !== undefined && (!finite(p.width) || p.width <= 0))
         return 'bb_write_code: width must be a positive number.';
