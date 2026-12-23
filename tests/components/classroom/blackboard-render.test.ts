@@ -134,6 +134,65 @@ describe('chalkboard look and motion', () => {
     expect(staticMarkup).not.toContain('bb-chalk-write');
   });
 
+  it('uses readable board font sizes (text 26, latex 24, table 18)', () => {
+    const text = {
+      id: 'bb-fs',
+      type: 'text',
+      content: 'size',
+      left: 0,
+      top: 0,
+      width: 200,
+      height: 40,
+      rotate: 0,
+      defaultFontName: 'Arial',
+      defaultColor: '#ffffff',
+    } as never;
+    const textMarkup = renderToStaticMarkup(
+      createElement(BlackboardElementView, { element: text }),
+    );
+    expect(textMarkup).toContain('font-size:26px');
+    expect(textMarkup).toContain('line-height:1.45');
+
+    const latex = {
+      id: 'bb-lat',
+      type: 'latex',
+      latex: 'e=mc^2',
+      left: 0,
+      top: 0,
+      width: 300,
+      height: 80,
+      rotate: 0,
+      color: '#ffffff',
+      fixedRatio: true,
+    } as never;
+    const latexMarkup = renderToStaticMarkup(
+      createElement(BlackboardElementView, { element: latex }),
+    );
+    expect(latexMarkup).toContain('font-size:24px');
+
+    const built = buildBlackboardElement(
+      'bb_write_table',
+      {
+        x: 10,
+        y: 10,
+        width: 400,
+        height: 160,
+        data: [
+          ['h1', 'h2'],
+          ['a', 'b'],
+        ],
+      },
+      'bb-fs-tbl',
+    );
+    expect(built.ok).toBe(true);
+    if (!built.ok) return;
+    const tableMarkup = renderToStaticMarkup(
+      createElement(BlackboardElementView, { element: built.element }),
+    );
+    expect(tableMarkup).toContain('font-size:18px');
+    expect(tableMarkup).not.toContain('font-size:16px');
+  });
+
   it('renders the replay button with its accessible label', () => {
     const markup = renderToStaticMarkup(
       createElement(BlackboardReplayButton, {

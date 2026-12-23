@@ -146,7 +146,15 @@ export function BlackboardElementView({
     const plan = animDelay !== undefined ? sequentialPlan(lines.length) : null;
     return (
       <div
-        style={{ ...box, color: chalkInk(element.defaultColor), whiteSpace: 'pre-wrap' }}
+        style={{
+          ...box,
+          color: chalkInk(element.defaultColor),
+          whiteSpace: 'pre-wrap',
+          // Board space is 1000x563; the browser default 16px renders at
+          // ~11px after dialog scaling — too small to read.
+          fontSize: 26,
+          lineHeight: 1.45,
+        }}
         data-testid="blackboard-text"
       >
         {lines.map((line, index) => (
@@ -170,6 +178,7 @@ export function BlackboardElementView({
         style={{
           ...box,
           color: chalkInk(element.color),
+          fontSize: 24,
           ...(animDelay !== undefined
             ? enterStyle('fade', latexDuration(element.latex), animDelay)
             : {}),
@@ -216,7 +225,7 @@ export function BlackboardElementView({
           tableLayout: 'fixed',
           background: 'rgba(16, 30, 25, 0.5)',
           color: CHALK_INK,
-          fontSize: 16,
+          fontSize: 18,
         }}
         data-testid="blackboard-table"
       >
