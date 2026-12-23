@@ -302,6 +302,19 @@ export async function fetchBlackboard(sceneId: string): Promise<void> {
   await loadFromServer(stageId, sceneId);
 }
 
+/**
+ * Snapshot selector for the dialog: returns the stored array reference or
+ * undefined and NEVER allocates, so useSyncExternalStore sees a stable
+ * snapshot for an unchanged state (an inline `?? []` here caused the
+ * "getSnapshot should be cached" infinite-loop error on real devices).
+ */
+export function selectSceneElements(
+  state: BlackboardStoreState,
+  sceneId: string | null | undefined,
+): PPTElement[] | undefined {
+  return sceneId ? state.boards[sceneId]?.elements : undefined;
+}
+
 // Cross-classroom isolation: another stage (different class/owner) in the
 // same tab must not keep boards or pending writes from the previous one.
 let lastStageId = useStageStore.getState().stage?.id;

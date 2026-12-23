@@ -13,7 +13,7 @@ import katex from 'katex';
 import type { PPTElement } from '@openmaic/dsl';
 import { safeKatexOptions } from '@openmaic/dsl';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
-import { useBlackboardStore, fetchBlackboard } from '@/lib/store/blackboard';
+import { useBlackboardStore, fetchBlackboard, selectSceneElements } from '@/lib/store/blackboard';
 import { useStageStore } from '@/lib/store/stage';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { BLACKBOARD_HEIGHT, BLACKBOARD_WIDTH } from '@/lib/blackboard/elements';
@@ -213,9 +213,10 @@ export function BlackboardDialog() {
   const open = useBlackboardStore((s) => s.open);
   const setOpen = useBlackboardStore((s) => s.setOpen);
   const currentSceneId = useStageStore((s) => s.currentSceneId);
-  const elements = useBlackboardStore((s) =>
-    currentSceneId ? (s.boards[currentSceneId]?.elements ?? []) : EMPTY_ELEMENTS,
-  );
+  // The selector only ever returns a stored reference or undefined; the
+  // fallback array is applied outside it so the snapshot stays stable.
+  const elements =
+    useBlackboardStore((s) => selectSceneElements(s, currentSceneId)) ?? EMPTY_ELEMENTS;
 
   useEffect(() => {
     if (open && currentSceneId) void fetchBlackboard(currentSceneId);

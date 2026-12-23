@@ -2,6 +2,7 @@ import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import {
   useBlackboardStore,
   fetchBlackboard,
+  selectSceneElements,
   __blackboardPersistBarrier,
 } from '@/lib/store/blackboard';
 import { useStageStore } from '@/lib/store/stage';
@@ -465,6 +466,28 @@ describe('blackboard store', () => {
     await __blackboardPersistBarrier();
     expect(fetchMock).not.toHaveBeenCalled();
     useStageStore.setState({ stage: { id: 'stage-1' } as never });
+  });
+
+  it('selectSceneElements returns stable snapshots (no fresh arrays)', () => {
+    // Regression: an inline `?? []` in the dialog selector returned a new
+    // array per call, tripping "getSnapshot should be cached" on device.
+    const absent = useBlackboardStore.getState();
+    expect(selectSceneElements(absent, null)).toBeUndefined();
+    expect(selectSceneElements(absent, 'nope')).toBe(selectSceneElements(absent, 'nope'));
+    expect(selectSceneElements(absent, 'nope')).toBeUndefined();
+
+    useBlackboardStore.getState().applyAction('scene-1', 'bb_write_text', {
+      content: 'stable',
+      x: 10,
+      y: 10,
+      elementId: 's1',
+    });
+    const loaded = useBlackboardStore.getState();
+    const first = selectSceneElements(loaded, 'scene-1');
+    const second = selectSceneElements(loaded, 'scene-1');
+    expect(first).toBe(second); // same stored reference, not a copy
+    expect(selectSceneElements(loaded, 'other-scene')).toBeUndefined();
+    expect(selectSceneElements(loaded, null)).toBeUndefined();
   });
 
   it('loadBoard seeds a scene from the server', () => {
