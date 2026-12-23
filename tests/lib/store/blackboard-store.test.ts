@@ -171,6 +171,44 @@ describe('blackboard store', () => {
     expect(elements.map((element) => element.id)).toEqual(['srv-1', 'p1']);
   });
 
+  it('refetches the server board and stays visible after a 409 conflict', async () => {
+    const serverElement = { id: 'srv-9', type: 'text', left: 0, top: 0, width: 10, height: 10 };
+    let postCount = 0;
+    fetchMock.mockImplementation((url: string, init?: { method?: string }) => {
+      if (init && init.method === 'POST') {
+        postCount += 1;
+        if (postCount === 1) {
+          return Promise.resolve({
+            status: 409,
+            ok: false,
+            json: async () => ({ error: 'conflict' }),
+          });
+        }
+        return Promise.resolve({ ok: true, json: async () => ({ persisted: true }) });
+      }
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({ elements: [serverElement], lastSeq: 7, persisted: true }),
+      });
+    });
+
+    useBlackboardStore.getState().applyAction('scene-1', 'bb_write_text', {
+      content: 'a',
+      x: 10,
+      y: 10,
+      elementId: 'c1',
+    });
+    await __blackboardPersistBarrier();
+
+    // Sequence: history GET, POST -> 409, refetch GET (server truth merged
+    // with the local pending write). The conflict never fails silently.
+    const methods = fetchMock.mock.calls.map((call) => call[1]?.method ?? 'GET');
+    expect(methods).toEqual(['GET', 'POST', 'GET']);
+    const board = useBlackboardStore.getState().boards['scene-1'];
+    expect(board.loaded).toBe(true);
+    expect(board.elements.map((element) => element.id)).toEqual(['srv-9', 'c1']);
+  });
+
   it('loadBoard seeds a scene from the server', () => {
     useBlackboardStore.getState().loadBoard('scene-9', [{ id: 'srv-1', type: 'text' } as never]);
     const board = useBlackboardStore.getState().boards['scene-9'];
