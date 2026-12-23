@@ -30,11 +30,13 @@ import {
   chalkInk,
   contrastInk,
   enterStyle,
+  initialReplayState,
   latexDuration,
   lineGrowDuration,
   replayDelay,
   sequentialPlan,
   shapeEnterStyle,
+  type ReplayState,
 } from '@/lib/blackboard/chalk';
 import './blackboard.css';
 
@@ -277,7 +279,7 @@ export function BlackboardElementView({
           padding: '8px 10px',
           background: '#1c2e26',
           color: '#e9e5d9',
-          fontSize: element.fontSize ?? 14,
+          fontSize: element.fontSize ?? 16,
           fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
           overflow: 'hidden',
           whiteSpace: 'pre',
@@ -345,24 +347,24 @@ export function BlackboardDialog() {
   // ONLY those are re-mounted with a staggered delay — new arrivals after
   // the replay still enter at once. Closing resets the replay, so the next
   // open starts from a plain entrance again.
-  const [replayIds, setReplayIds] = useState<ReadonlySet<string> | null>(null);
-  const [replayKey, setReplayKey] = useState(0);
+  const [replay, setReplay] = useState<ReplayState>(initialReplayState);
 
   useEffect(() => {
     if (open && currentSceneId) void fetchBlackboard(currentSceneId);
   }, [open, currentSceneId]);
 
+  // Every close path funnels through here, so the replay state always
+  // resets to `initialReplayState()` — the X button included.
   const handleOpenChange = (nextOpen: boolean) => {
-    if (!nextOpen) {
-      setReplayKey(0);
-      setReplayIds(null);
-    }
+    if (!nextOpen) setReplay(initialReplayState());
     setOpen(nextOpen);
   };
 
   const handleReplay = () => {
-    setReplayIds(new Set(elements.map((element) => element.id)));
-    setReplayKey((key) => key + 1);
+    setReplay({
+      replayKey: replay.replayKey + 1,
+      replayIds: new Set(elements.map((element) => element.id)),
+    });
   };
 
   const count = elements.length;
@@ -387,7 +389,7 @@ export function BlackboardDialog() {
               type="button"
               aria-label={t('common.close')}
               className="w-8 h-8 rounded-lg flex items-center justify-center text-[#cfd8d1] hover:bg-white/10 active:scale-90 transition-all"
-              onClick={() => setOpen(false)}
+              onClick={() => handleOpenChange(false)}
             >
               <X size={18} aria-hidden />
             </button>
@@ -424,12 +426,12 @@ export function BlackboardDialog() {
                     >
                       {elements.map((element, index) => {
                         const animDelay =
-                          replayIds !== null && replayIds.has(element.id)
+                          replay.replayIds !== null && replay.replayIds.has(element.id)
                             ? replayDelay(index, count)
                             : 0;
                         return (
                           <BlackboardElementView
-                            key={`${element.id}#${replayKey}`}
+                            key={`${element.id}#${replay.replayKey}`}
                             element={element}
                             animDelay={animDelay}
                           />

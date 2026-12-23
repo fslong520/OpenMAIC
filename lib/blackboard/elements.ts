@@ -346,7 +346,7 @@ export function buildBlackboardElement(
     language: p.language,
     lines,
     showLineNumbers: true,
-    fontSize: 14,
+    fontSize: 16,
     left: geometry.left,
     top: geometry.top,
     width: geometry.width,

@@ -31,6 +31,18 @@ export const BOARD_FONT =
 
 export const MIN_BOARD_TIME = 0.4;
 export const MAX_BOARD_TIME = 1.4;
+/** Board ink must reach WCAG 3:1 (large text) against the chalk surface. */
+export const MIN_BOARD_CONTRAST = 3;
+/**
+ * Fills are large solid areas: visible at a gentler floor than text. Note a
+ * near-black fill already sits at ~2.0:1 against the board, so the floor
+ * must clear that — 2.2:1 — while staying well below the ink's 3:1 so dark
+ * fills are not blown out to white.
+ */
+export const MIN_BOARD_FILL_CONTRAST = 2.2;
+/** Hue-preserving lift toward chalk; ink caps at 40%, fills may go to 50%. */
+const LIFT_STEPS = [0.1, 0.2, 0.3, 0.4];
+const FILL_LIFT_STEPS = [0.1, 0.2, 0.3, 0.4, 0.5];
 
 function channelLuminance(value: number): number {
   const s = value / 255;
@@ -66,18 +78,40 @@ export function relativeLuminance(hex: string): number | null {
   );
 }
 
+/** WCAG contrast ratio between two hex colors; 0 when either is unparsable. */
+export function contrastRatio(a: string, b: string): number {
+  const la = relativeLuminance(a);
+  const lb = relativeLuminance(b);
+  if (la === null || lb === null) return 0;
+  const hi = Math.max(la, lb);
+  const lo = Math.min(la, lb);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+function liftToBoardContrast(
+  hex: string,
+  minimum: number,
+  steps: readonly number[] = LIFT_STEPS,
+): string | null {
+  for (const step of steps) {
+    const lifted = mixHex(hex, CHALK_INK, step);
+    if (contrastRatio(lifted, CHALK_BOARD) >= minimum) return lifted;
+  }
+  return null;
+}
+
 /**
- * Ink for text on the dark board: dark stored colors (unreadable on the
- * board) fall back to chalk white; already-light colors are kept as-is.
+ * Ink for text on the dark board, decided by measured contrast against the
+ * chalk surface (not a luminance threshold): anything under 3:1 is mixed
+ * toward chalk white in ≤40% steps so the hue survives (#ff0000 and
+ * #228b22 both land ≥3:1); colors needing more lift (near-black/gray)
+ * become plain chalk white.
  */
 export function chalkInk(hex?: string | null): string {
   if (!hex) return CHALK_INK;
-  const luminance = relativeLuminance(hex);
-  if (luminance === null) return CHALK_INK;
-  // Below ~0.18 a color sits at under 1.5:1 against the board and is
-  // effectively invisible; lift it to chalk. Saturated hues (e.g. red at
-  // 0.21) stay so old lessons keep their color coding.
-  return luminance < 0.18 ? CHALK_INK : hex;
+  if (relativeLuminance(hex) === null) return CHALK_INK;
+  if (contrastRatio(hex, CHALK_BOARD) >= MIN_BOARD_CONTRAST) return hex;
+  return liftToBoardContrast(hex, MIN_BOARD_CONTRAST) ?? CHALK_INK;
 }
 
 /** Mix two hex colors; t=0 → a, t=1 → b. Unparseable input yields b. */
@@ -91,21 +125,30 @@ export function mixHex(a: string, b: string, t: number): string {
   return `#${hex(mix(ra[0], rb[0]))}${hex(mix(ra[1], rb[1]))}${hex(mix(ra[2], rb[2]))}`;
 }
 
-/** Shape fills: dark stored fills are lifted toward chalk so they read on the board. */
+/**
+ * Shape fills: measured against the board like the ink, with the gentler
+ * 2.2:1 floor so dark fills are lifted just enough to read — never blown
+ * out to white (that is what the `?? CHALK_FILL` escape is for only when
+ * even a 50% lift cannot clear the floor, which does not happen in
+ * practice: 50% lift reaches ~2.4:1 from pure black).
+ */
 export function chalkFill(hex?: string | null): string {
   if (!hex) return CHALK_FILL;
-  const luminance = relativeLuminance(hex);
-  if (luminance === null) return CHALK_FILL;
-  if (luminance < 0.25) return mixHex(hex, CHALK_INK, 0.55);
-  return hex;
+  if (relativeLuminance(hex) === null) return CHALK_FILL;
+  if (contrastRatio(hex, CHALK_BOARD) >= MIN_BOARD_FILL_CONTRAST) return hex;
+  return liftToBoardContrast(hex, MIN_BOARD_FILL_CONTRAST, FILL_LIFT_STEPS) ?? CHALK_FILL;
 }
 
-/** Readable ink on a given background (table header themes). */
+/**
+ * Readable ink on a given background (table header themes): compare the
+ * actual WCAG contrast of chalk vs dark ink and keep whichever wins — a
+ * fixed luminance threshold mis-picks in the mid range (L 0.25–0.45).
+ */
 export function contrastInk(bg?: string | null): string {
-  if (!bg) return CHALK_INK;
-  const luminance = relativeLuminance(bg);
-  if (luminance === null) return CHALK_INK;
-  return luminance > 0.45 ? CHALK_DARK_INK : CHALK_INK;
+  if (!bg || relativeLuminance(bg) === null) return CHALK_INK;
+  return contrastRatio(CHALK_DARK_INK, bg) > contrastRatio(CHALK_INK, bg)
+    ? CHALK_DARK_INK
+    : CHALK_INK;
 }
 
 /** Entry animations stay within 0.4–1.4s. */
@@ -149,6 +192,17 @@ export function replayStep(count: number): number {
 export function replayDelay(index: number, count: number): number {
   const i = Number.isFinite(index) && index > 0 ? Math.floor(index) : 0;
   return i * replayStep(count);
+}
+
+/** Replay state of the dialog: no replay yet (`ids` captured at click time). */
+export type ReplayState = {
+  readonly replayKey: number;
+  readonly replayIds: ReadonlySet<string> | null;
+};
+
+/** Initial/closed replay state — closing the dialog resets to exactly this. */
+export function initialReplayState(): ReplayState {
+  return { replayKey: 0, replayIds: null };
 }
 
 export type EnterKind = 'write' | 'fade' | 'grow' | 'arrow';

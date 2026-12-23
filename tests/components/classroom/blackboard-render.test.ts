@@ -29,8 +29,10 @@ describe('blackboard dialog text rendering', () => {
     expect(markup).not.toContain('<script>');
     expect(markup).not.toContain('onerror=');
     expect(markup).toContain('&lt;script&gt;');
-    // The configured text color is applied.
-    expect(markup).toContain('#ff0000');
+    // The configured text color is applied — pure red only reaches 2.4:1 on
+    // the dark board, so the renderer lifts it to #fb615d (≥3:1, hue kept).
+    expect(markup).toContain('#fb615d');
+    expect(markup).not.toContain('#ff0000;');
   });
 
   it('renders newlines as separate lines with the stored color', () => {
@@ -191,6 +193,19 @@ describe('chalkboard look and motion', () => {
     );
     expect(tableMarkup).toContain('font-size:18px');
     expect(tableMarkup).not.toContain('font-size:16px');
+
+    const code = buildBlackboardElement(
+      'bb_write_code',
+      { language: 'python', code: 'x = 1', x: 10, y: 10 },
+      'bb-fs-code',
+    );
+    expect(code.ok).toBe(true);
+    if (!code.ok) return;
+    const codeMarkup = renderToStaticMarkup(
+      createElement(BlackboardElementView, { element: code.element }),
+    );
+    expect(codeMarkup).toContain('font-size:16px');
+    expect(codeMarkup).not.toContain('font-size:14px');
   });
 
   it('renders the replay button with its accessible label', () => {

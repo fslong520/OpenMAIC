@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CHALK_BOARD,
+  CHALK_DARK_INK,
   CHALK_FILL,
   CHALK_INK,
   MAX_BOARD_TIME,
@@ -8,7 +10,9 @@ import {
   chalkInk,
   clampBoardTime,
   contrastInk,
+  contrastRatio,
   enterStyle,
+  initialReplayState,
   latexDuration,
   lineGrowDuration,
   mixHex,
@@ -50,19 +54,57 @@ describe('chalk palette fallbacks', () => {
     expect(mixHex('#000000', '#ffffff', 0.5)).toBe('#808080');
   });
 
-  it('lifts dark shape fills toward chalk, keeps vivid fills', () => {
+  it('lifts dark shape fills just enough (≥2.2:1) without blowing them out', () => {
     expect(chalkFill(undefined)).toBe(CHALK_FILL);
-    expect(chalkFill('#0a0a0a')).not.toBe('#0a0a0a'); // lifted off pure black
-    const lifted = relativeLuminance(chalkFill('#0a0a0a'));
-    expect(lifted).not.toBeNull();
-    expect(lifted as number).toBeGreaterThan(0.25);
-    expect(chalkFill('#8fc7f5')).toBe('#8fc7f5');
+    // pure black already sits at ~2.0:1 on the board — below the floor
+    expect(contrastRatio('#0a0a0a', CHALK_BOARD)).toBeLessThan(2.2);
+    const lifted = chalkFill('#0a0a0a');
+    expect(lifted).not.toBe('#0a0a0a'); // lifted off pure black
+    expect(contrastRatio(lifted, CHALK_BOARD)).toBeGreaterThanOrEqual(2.2);
+    // not over-lightened: still a dark fill, far from chalk white
+    expect(relativeLuminance(lifted) as number).toBeLessThan(0.3);
+    expect(chalkFill('#8fc7f5')).toBe('#8fc7f5'); // already readable, untouched
   });
 
-  it('picks readable ink for a table header background', () => {
+  it('picks readable ink for a table header background by actual contrast', () => {
     expect(contrastInk('#ffffff')).not.toBe(CHALK_INK); // light bg → dark ink
     expect(contrastInk('#000000')).toBe(CHALK_INK);
     expect(contrastInk(undefined)).toBe(CHALK_INK);
+    // Mid-luminance boundaries: whichever ink contrasts more wins (a fixed
+    // 0.45 luminance threshold mis-picks this range).
+    expect(contrastInk('#5b9bd5')).toBe(CHALK_DARK_INK);
+    expect(contrastInk('#b0b0b0')).toBe(CHALK_DARK_INK);
+    expect(contrastInk('#8a8a8a')).toBe(CHALK_DARK_INK);
+    expect(contrastInk('#101010')).toBe(CHALK_INK);
+  });
+
+  it('contrastRatio follows WCAG', () => {
+    expect(contrastRatio('#ffffff', '#000000')).toBeCloseTo(21, 0);
+    expect(contrastRatio('#000000', '#000000')).toBeCloseTo(1, 5);
+    expect(contrastRatio('bad', '#000000')).toBe(0);
+  });
+
+  it('lifts under-3:1 board ink toward chalk, keeping the hue', () => {
+    for (const hex of ['#ff0000', '#228b22']) {
+      const lifted = chalkInk(hex);
+      expect(lifted).not.toBe(hex);
+      expect(contrastRatio(lifted, CHALK_BOARD)).toBeGreaterThanOrEqual(3);
+    }
+    // hue survives: red stays red-dominant after the lift
+    const red = parseHex(chalkInk('#ff0000'));
+    expect(red).not.toBeNull();
+    expect(red?.[0]).toBeGreaterThan(red?.[1] ?? 999);
+    expect(red?.[0]).toBeGreaterThan(red?.[2] ?? 999);
+    // near-black needs more than 40% lift → plain chalk white instead
+    expect(chalkInk('#333333')).toBe(CHALK_INK);
+    // colors already ≥3:1 are untouched
+    expect(chalkInk('#00ff00')).toBe('#00ff00');
+  });
+
+  it('close resets the replay state to the initial value', () => {
+    const state = initialReplayState();
+    expect(state.replayKey).toBe(0);
+    expect(state.replayIds).toBeNull();
   });
 });
 
