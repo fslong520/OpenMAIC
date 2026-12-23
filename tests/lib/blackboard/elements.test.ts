@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildBlackboardElement,
   validateBlackboardParams,
+  validateStoredBlackboardElement,
   BLACKBOARD_HEIGHT,
   BLACKBOARD_WIDTH,
 } from '@/lib/blackboard/elements';
@@ -61,18 +62,35 @@ describe('validateBlackboardParams', () => {
 });
 
 describe('buildBlackboardElement', () => {
-  it('escapes HTML in text content', () => {
+  it('stores text as plain text (no HTML wrapper) and rejects markup at params level', () => {
+    // Markup never reaches the builder: params validation refuses it first.
+    expect(
+      validateBlackboardParams('bb_write_text', {
+        content: '<script>alert(1)</script>',
+        x: 0,
+        y: 0,
+      }),
+    ).toMatch(/plain text/);
+    expect(
+      validateBlackboardParams('bb_write_text', {
+        content: '<img src=x onerror=alert(1)>',
+        x: 0,
+        y: 0,
+      }),
+    ).toMatch(/plain text/);
+
     const built = buildBlackboardElement(
       'bb_write_text',
-      { content: '<script>alert(1)</script>', x: 10, y: 20 },
+      { content: 'a < b & c > d', x: 10, y: 20 },
       'bb-1',
     );
     expect(built.ok).toBe(true);
     if (!built.ok) return;
     expect(built.element.type).toBe('text');
     const content = (built.element as { content: string }).content;
-    expect(content).not.toContain('<script>');
-    expect(content).toContain('&lt;script&gt;');
+    // Stored value is the literal text; the renderer draws it as text nodes.
+    expect(content).toBe('a < b & c > d');
+    expect(content).not.toContain('<p');
   });
 
   it('clamps positions into the 1000x563 board', () => {
@@ -141,5 +159,101 @@ describe('buildBlackboardElement', () => {
   it('refuses to build an element for bb_clear', () => {
     const built = buildBlackboardElement('bb_clear', {}, 'bb-6');
     expect(built.ok).toBe(false);
+  });
+});
+
+describe('validateStoredBlackboardElement (API gate)', () => {
+  const base = { id: 'bb-1', left: 10, top: 10, width: 200, height: 80, rotate: 0 };
+
+  it('rejects markup-shaped and field-smuggled text', () => {
+    expect(
+      validateStoredBlackboardElement({
+        ...base,
+        type: 'text',
+        content: '<img src=x onerror=alert(1)>',
+        defaultFontName: 'Arial',
+        defaultColor: '#333333',
+      }),
+    ).toMatch(/plain text/);
+    expect(
+      validateStoredBlackboardElement({
+        ...base,
+        type: 'text',
+        content: '<script>alert(1)</script>',
+        defaultFontName: 'Arial',
+        defaultColor: '#333333',
+      }),
+    ).toMatch(/plain text/);
+    // Smuggled HTML via an unknown field is rejected by the whitelist.
+    expect(
+      validateStoredBlackboardElement({
+        ...base,
+        type: 'text',
+        content: 'ok',
+        html: '<b>x</b>',
+        defaultFontName: 'Arial',
+        defaultColor: '#333333',
+      }),
+    ).toMatch(/unexpected field "html"/);
+  });
+
+  it('rejects unknown types, preset-breaking shape paths and bad colors', () => {
+    expect(validateStoredBlackboardElement({ ...base, type: 'video', src: 'x' })).toMatch(
+      /unknown element type/,
+    );
+    expect(
+      validateStoredBlackboardElement({
+        ...base,
+        type: 'shape',
+        viewBox: [1000, 1000],
+        path: 'M0 0 L1 1 Z',
+        fill: '#ffffff',
+        fixedRatio: false,
+      }),
+    ).toMatch(/preset bb shapes/);
+    expect(
+      validateStoredBlackboardElement({
+        id: 'bb-1',
+        type: 'line',
+        left: 10,
+        top: 10,
+        width: 2,
+        start: [0, 0],
+        end: [50, 50],
+        style: 'solid',
+        color: 'red; behavior:url(x)',
+        points: ['', ''],
+      }),
+    ).toMatch(/invalid color/);
+    expect(
+      validateStoredBlackboardElement({
+        ...base,
+        type: 'text',
+        content: 'x',
+        defaultFontName: 'Arial',
+        defaultColor: '#333333',
+        left: Number.NaN,
+      }),
+    ).toMatch(/invalid geometry/);
+  });
+
+  it('accepts every element the client builder can produce (round trip)', () => {
+    const cases: [Parameters<typeof buildBlackboardElement>[0], Record<string, unknown>][] = [
+      ['bb_write_text', { content: '步骤一：提出问题', x: 60, y: 60, color: '#ff0000' }],
+      ['bb_write_latex', { latex: 'E=mc^2', x: 60, y: 160 }],
+      ['bb_write_shape', { shape: 'triangle', x: 40, y: 200, width: 120, height: 90 }],
+      ['bb_write_line', { startX: 50, startY: 100, endX: 300, endY: 100, arrowEnd: true }],
+      ['bb_write_table', { x: 60, y: 300, width: 400, height: 120, data: [['h'], ['v']] }],
+      ['bb_write_code', { language: 'python', code: 'print(1)', x: 500, y: 60 }],
+    ];
+    for (const [action, params] of cases) {
+      const built = buildBlackboardElement(action, params, 'bb-rt');
+      expect(built.ok, `${action} should build`).toBe(true);
+      if (!built.ok) continue;
+      expect(
+        validateStoredBlackboardElement(built.element),
+        `${action} should pass the API gate`,
+      ).toBeNull();
+    }
   });
 });

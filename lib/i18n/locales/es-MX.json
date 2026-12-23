@@ -3894,6 +3894,7 @@
   "blackboard": {
     "title": "Blackboard",
     "open": "Blackboard",
-    "empty": "No notes on this page yet."
+    "empty": "No notes on this page yet.",
+    "persistConflict": "Blackboard sync conflict: the board was refreshed to match the server."
   }
 }

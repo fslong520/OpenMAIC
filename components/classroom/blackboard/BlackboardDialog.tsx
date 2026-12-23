@@ -45,6 +45,9 @@ function LineSvg({ element }: { readonly element: Extract<PPTElement, { type: 'l
   const minX = Math.min(sx, ex) - pad;
   const minY = Math.min(sy, ey) - pad;
   const markers = element.points ?? ['', ''];
+  // Marker ids must be unique per line: duplicate DOM ids make url(#id) resolve to the first line's arrow.
+  const startMarkerId = `bb-arrow-${element.id}-start`;
+  const endMarkerId = `bb-arrow-${element.id}-end`;
   const arrow = (id: string) => (
     <marker
       id={id}
@@ -70,8 +73,8 @@ function LineSvg({ element }: { readonly element: Extract<PPTElement, { type: 'l
       data-testid="blackboard-line"
     >
       <defs>
-        {markers[0] === 'arrow' ? arrow('bb-arrow-start') : null}
-        {markers[1] === 'arrow' ? arrow('bb-arrow-end') : null}
+        {markers[0] === 'arrow' ? arrow(startMarkerId) : null}
+        {markers[1] === 'arrow' ? arrow(endMarkerId) : null}
       </defs>
       <line
         x1={sx - minX}
@@ -81,14 +84,14 @@ function LineSvg({ element }: { readonly element: Extract<PPTElement, { type: 'l
         stroke={element.color || '#333333'}
         strokeWidth={strokeWidth}
         strokeDasharray={element.style === 'dashed' ? '8 6' : undefined}
-        markerStart={markers[0] === 'arrow' ? 'url(#bb-arrow-start)' : undefined}
-        markerEnd={markers[1] === 'arrow' ? 'url(#bb-arrow-end)' : undefined}
+        markerStart={markers[0] === 'arrow' ? `url(#${startMarkerId})` : undefined}
+        markerEnd={markers[1] === 'arrow' ? `url(#${endMarkerId})` : undefined}
       />
     </svg>
   );
 }
 
-function BlackboardElementView({ element }: { readonly element: PPTElement }) {
+export function BlackboardElementView({ element }: { readonly element: PPTElement }) {
   const box = {
     position: 'absolute' as const,
     left: element.left,
@@ -99,7 +102,19 @@ function BlackboardElementView({ element }: { readonly element: PPTElement }) {
   };
 
   if (element.type === 'text') {
-    return <div style={box} dangerouslySetInnerHTML={{ __html: element.content }} />;
+    // Plain-text rendering: the content is drawn as text nodes, never HTML,
+    // so no stored payload can execute in the dialog.
+    const lines = element.content.split(/\r\n|\r|\n/);
+    return (
+      <div
+        style={{ ...box, color: element.defaultColor || '#333333', whiteSpace: 'pre-wrap' }}
+        data-testid="blackboard-text"
+      >
+        {lines.map((line, index) => (
+          <div key={index}>{line}</div>
+        ))}
+      </div>
+    );
   }
   if (element.type === 'latex') {
     return (

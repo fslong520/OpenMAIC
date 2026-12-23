@@ -18,9 +18,20 @@ import {
   createClassroomBlackboardService,
   isValidBlackboardId,
 } from '@/lib/blackboard/server';
+import { validateStoredBlackboardElement } from '@/lib/blackboard/elements';
 
 function badRequest(message: string): NextResponse {
   return NextResponse.json({ error: message }, { status: 400 });
+}
+
+/** Service construction failures are 500s, never a silent session-only 200. */
+async function openService(ownerId: string, sceneId: string) {
+  try {
+    return await createClassroomBlackboardService(ownerId, sceneId);
+  } catch (error) {
+    console.warn('[blackboard] persistence init failed', error);
+    throw new Error('BLACKBOARD_PERSISTENCE_UNAVAILABLE');
+  }
 }
 
 export async function GET(req: NextRequest) {
@@ -33,7 +44,12 @@ export async function GET(req: NextRequest) {
     return badRequest('stageId and sceneId are required.');
   }
 
-  const service = await createClassroomBlackboardService(owner.principal.ownerId, sceneId);
+  let service: Awaited<ReturnType<typeof openService>>;
+  try {
+    service = await openService(owner.principal.ownerId, sceneId);
+  } catch {
+    return NextResponse.json({ error: 'blackboard persistence unavailable' }, { status: 500 });
+  }
   if (!service) {
     return NextResponse.json({ elements: [], lastSeq: null, persisted: false });
   }
@@ -71,11 +87,20 @@ export async function POST(req: NextRequest) {
   if (op !== 'append' && op !== 'clear') {
     return badRequest('op must be append or clear.');
   }
-  if (op === 'append' && (!element || typeof element !== 'object' || Array.isArray(element))) {
-    return badRequest('append requires an element object.');
+  if (op === 'append') {
+    if (!element || typeof element !== 'object' || Array.isArray(element)) {
+      return badRequest('append requires an element object.');
+    }
+    const elementError = validateStoredBlackboardElement(element);
+    if (elementError) return badRequest(`element rejected: ${elementError}`);
   }
 
-  const service = await createClassroomBlackboardService(owner.principal.ownerId, sceneId);
+  let service: Awaited<ReturnType<typeof openService>>;
+  try {
+    service = await openService(owner.principal.ownerId, sceneId);
+  } catch {
+    return NextResponse.json({ error: 'blackboard persistence unavailable' }, { status: 500 });
+  }
   if (!service) {
     return NextResponse.json({ elements: [], lastSeq: null, persisted: false });
   }

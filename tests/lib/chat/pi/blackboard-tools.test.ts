@@ -3,7 +3,10 @@ import type { StatelessEvent, StatelessChatRequest } from '@/lib/types/chat';
 import type { AgentConfig } from '@/lib/orchestration/registry/types';
 import { BLACKBOARD_ACTIONS } from '@/lib/blackboard/elements';
 
-function makeBody(currentSceneId: string | null = 'scene-1'): StatelessChatRequest {
+function makeBody(
+  currentSceneId: string | null = 'scene-1',
+  sessionType: string | null | undefined = 'qa',
+): StatelessChatRequest {
   return {
     messages: [],
     storeState: {
@@ -20,7 +23,12 @@ function makeBody(currentSceneId: string | null = 'scene-1'): StatelessChatReque
       mode: 'autonomous',
       whiteboardOpen: false,
     },
-    config: { agentIds: ['default-1'], agentConfigs: [], piEnableWhiteboardTools: true },
+    config: {
+      agentIds: ['default-1'],
+      agentConfigs: [],
+      piEnableWhiteboardTools: true,
+      ...(sessionType ? { sessionType } : {}),
+    },
     apiKey: '',
   } as unknown as StatelessChatRequest;
 }
@@ -38,12 +46,15 @@ const bareTeacher = {
 async function buildTools(opts: {
   enableWhiteboardTools: boolean;
   body?: StatelessChatRequest;
+  agent?: AgentConfig;
+  agentConfigs?: AgentConfig[];
   send?: (event: StatelessEvent) => Promise<void>;
 }) {
   const { buildChildActionTools } = await import('@/lib/chat/pi/tools/classroom-actions');
   return buildChildActionTools({
     body: opts.body ?? makeBody(),
-    agent: bareTeacher,
+    agent: opts.agent ?? bareTeacher,
+    ...(opts.agentConfigs ? { agentConfigs: opts.agentConfigs } : {}),
     messageId: 'msg-1',
     send: opts.send ?? (async () => {}),
     onActionDone: vi.fn(),
@@ -116,5 +127,58 @@ describe('blackboard tool dispatch', () => {
     expect(result).toMatchObject({ isError: true });
     expect(result.content[0]).toMatchObject({ text: expect.stringContaining('Explain in text') });
     expect(events).toHaveLength(0);
+  });
+});
+
+describe('blackboard exposure gate (QA session + explainer role only)', () => {
+  const student = { ...bareTeacher, role: 'student' } as unknown as AgentConfig;
+  const assistant = { ...bareTeacher, role: 'assistant' } as unknown as AgentConfig;
+  const hasTeacher = [{ ...bareTeacher, role: 'teacher' }] as unknown as AgentConfig[];
+
+  it.each([
+    ['lecture session', makeBody('scene-1', 'lecture'), bareTeacher, undefined],
+    ['discussion session', makeBody('scene-1', 'discussion'), bareTeacher, undefined],
+    ['session without sessionType', makeBody('scene-1', null), bareTeacher, undefined],
+  ])('hides bb_* tools in a %s', async (_label, body, agent, agentConfigs) => {
+    const tools = await buildTools({
+      enableWhiteboardTools: true,
+      body: body as StatelessChatRequest,
+      agent: agent as AgentConfig,
+      ...(agentConfigs ? { agentConfigs: agentConfigs as AgentConfig[] } : {}),
+    });
+    const names = tools.map((tool) => tool.name);
+    for (const bb of BLACKBOARD_ACTIONS) expect(names).not.toContain(bb);
+  });
+
+  it('hides bb_* tools from a student in a QA session', async () => {
+    const tools = await buildTools({ enableWhiteboardTools: true, agent: student });
+    const names = tools.map((tool) => tool.name);
+    for (const bb of BLACKBOARD_ACTIONS) expect(names).not.toContain(bb);
+  });
+
+  it('hides bb_* tools from an assistant when a teacher exists', async () => {
+    const tools = await buildTools({
+      enableWhiteboardTools: true,
+      agent: assistant,
+      agentConfigs: hasTeacher,
+    });
+    const names = tools.map((tool) => tool.name);
+    for (const bb of BLACKBOARD_ACTIONS) expect(names).not.toContain(bb);
+  });
+
+  it('shows bb_* tools to an assistant when no teacher exists', async () => {
+    const tools = await buildTools({
+      enableWhiteboardTools: true,
+      agent: assistant,
+      agentConfigs: [assistant],
+    });
+    const names = tools.map((tool) => tool.name);
+    for (const bb of BLACKBOARD_ACTIONS) expect(names).toContain(bb);
+  });
+
+  it('still hides bb_* when the session is QA but the whiteboard flag is off', async () => {
+    const tools = await buildTools({ enableWhiteboardTools: false });
+    const names = tools.map((tool) => tool.name);
+    for (const bb of BLACKBOARD_ACTIONS) expect(names).not.toContain(bb);
   });
 });

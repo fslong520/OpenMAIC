@@ -29,22 +29,23 @@ export function classroomBlackboardSessionId(sceneId: string): string {
   return `classroom-blackboard:${sceneId}`;
 }
 
-/** Null when the deployment has no database: blackboard stays session-only. */
+/**
+ * Null only when the deployment has no database at all (session-only
+ * blackboard, reported to clients as persisted:false). Provider or database
+ * initialization failures throw so the route answers 500 instead of
+ * silently dropping persistence behind a 200.
+ */
 export async function createClassroomBlackboardService(
   ownerId: string,
   sceneId: string,
 ): Promise<WhiteboardRuntimeService | null> {
   if (!process.env.DATABASE_URL) return null;
-  try {
-    const provider = await getServerPersistenceProvider(process.env.DATABASE_URL);
-    return createWhiteboardRuntimeService({
-      store: guardedServerRuntimeStore(provider.runtimeStore, provider.pool),
-      scope: { kind: CLASSROOM_BLACKBOARD_KIND, sessionId: classroomBlackboardSessionId(sceneId) },
-      resolveLearnerKey: () => ownerId,
-    });
-  } catch {
-    return null;
-  }
+  const provider = await getServerPersistenceProvider(process.env.DATABASE_URL);
+  return createWhiteboardRuntimeService({
+    store: guardedServerRuntimeStore(provider.runtimeStore, provider.pool),
+    scope: { kind: CLASSROOM_BLACKBOARD_KIND, sessionId: classroomBlackboardSessionId(sceneId) },
+    resolveLearnerKey: () => ownerId,
+  });
 }
 
 export function classroomBlackboardPayload(

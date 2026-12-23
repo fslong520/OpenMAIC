@@ -136,7 +136,7 @@ function makeBody(): StatelessChatRequest {
       mode: 'autonomous',
       whiteboardOpen: false,
     },
-    config: { agentIds: [teacher.id], agentConfigs: [teacher] },
+    config: { agentIds: [teacher.id], agentConfigs: [teacher], sessionType: 'qa' },
     apiKey: '',
   } as StatelessChatRequest;
 }

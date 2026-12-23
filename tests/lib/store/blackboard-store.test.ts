@@ -113,14 +113,62 @@ describe('blackboard store', () => {
     store.applyAction('scene-1', 'bb_clear', {});
     await __blackboardPersistBarrier();
 
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    const first = fetchMock.mock.calls[0];
-    expect(first[0]).toBe('/api/classroom/blackboard');
-    const firstBody = JSON.parse(first[1].body);
-    expect(firstBody).toMatchObject({ stageId: 'stage-1', sceneId: 'scene-1', op: 'append' });
-    expect(firstBody.element.id).toBe('e1');
-    const secondBody = JSON.parse(fetchMock.mock.calls[1][1].body);
-    expect(secondBody).toMatchObject({ op: 'clear' });
+    const calls = fetchMock.mock.calls;
+    // First write pulls server history (GET) before its POST; the clear POST
+    // follows without another GET because the board is loaded by then.
+    expect(calls).toHaveLength(3);
+    const getUrl = String(calls[0][0]);
+    expect(getUrl).toContain('/api/classroom/blackboard?');
+    expect(getUrl).toContain('sceneId=scene-1');
+    const firstPost = JSON.parse(calls[1][1].body);
+    expect(firstPost).toMatchObject({ stageId: 'stage-1', sceneId: 'scene-1', op: 'append' });
+    expect(firstPost.element.id).toBe('e1');
+    const secondPost = JSON.parse(calls[2][1].body);
+    expect(secondPost).toMatchObject({ op: 'clear' });
+  });
+
+  it('keeps server history when the first write of a page lands before any read', async () => {
+    // Simulate a refresh: empty local board, server still holds the old board.
+    const serverElement = { id: 'old-1', type: 'text', left: 0, top: 0, width: 10, height: 10 };
+    fetchMock.mockImplementation((url: string, init?: { method?: string }) => {
+      if (!init || !init.method || init.method === 'GET') {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({ elements: [serverElement], lastSeq: 5, persisted: true }),
+        });
+      }
+      return Promise.resolve({ ok: true, json: async () => ({ persisted: true, lastSeq: 6 }) });
+    });
+
+    useBlackboardStore.getState().applyAction('scene-1', 'bb_write_text', {
+      content: 'new write',
+      x: 10,
+      y: 80,
+      elementId: 'new-1',
+    });
+    await __blackboardPersistBarrier();
+
+    const board = useBlackboardStore.getState().boards['scene-1'];
+    expect(board.loaded).toBe(true);
+    expect(board.elements.map((element) => element.id)).toEqual(['old-1', 'new-1']);
+  });
+
+  it('merges server history with local pending writes on load', () => {
+    useBlackboardStore.getState().applyAction('scene-3', 'bb_write_text', {
+      content: 'pending',
+      x: 10,
+      y: 10,
+      elementId: 'p1',
+    });
+    useBlackboardStore
+      .getState()
+      .loadBoard('scene-3', [
+        { id: 'srv-1', type: 'text' } as never,
+        { id: 'p1', type: 'text' } as never,
+      ]);
+    const elements = useBlackboardStore.getState().boards['scene-3'].elements;
+    // Server copy wins on duplicate ids; server order first, pending after.
+    expect(elements.map((element) => element.id)).toEqual(['srv-1', 'p1']);
   });
 
   it('loadBoard seeds a scene from the server', () => {

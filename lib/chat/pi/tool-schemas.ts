@@ -57,7 +57,7 @@ export function getActionDescriptions(allowedActions: string[]): string {
     wb_close:
       'Close the whiteboard and return to the slide view. Do not close merely because your own drawing is complete. Keep it open when the current instruction or a later classroom agent still needs the board. Close only when explicitly requested, or before returning to slide-only actions such as spotlight or laser. Parameters: {}',
     bb_write_text:
-      'Write a short text box on the classroom blackboard (separate per-scene board, 1000x563 coordinates, keep boxes inside x=40..960 and y=40..523). Use for step labels and key points while explaining. Parameters: { content: string, x: number, y: number, width?: number, height?: number, fontSize?: number, color?: string }',
+      'Write a short plain-text box on the classroom blackboard (separate per-scene board, 1000x563 coordinates, keep boxes inside x=40..960 and y=40..523). No HTML/markup in content. Use for step labels and key points while explaining. Parameters: { content: string, x: number, y: number, width?: number, height?: number, color?: string (hex) }',
     bb_write_latex:
       'Write a LaTeX formula on the classroom blackboard (1000x563 coordinates). Use for equations and derivations. Parameters: { latex: string, x: number, y: number, width?: number, height?: number, color?: string }',
     bb_write_shape:

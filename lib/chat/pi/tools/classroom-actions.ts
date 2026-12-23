@@ -279,6 +279,7 @@ function findCurrentSlideElement(
 export function buildChildActionTools(opts: {
   body: StatelessChatRequest;
   agent: AgentConfig;
+  agentConfigs?: readonly AgentConfig[];
   messageId: string;
   send: SendEvent;
   onActionDone: (record?: WhiteboardActionRecord) => void;
@@ -823,6 +824,7 @@ export function buildChildActionTools(opts: {
       ...buildBlackboardTools({
         body: opts.body,
         agent: opts.agent,
+        ...(opts.agentConfigs ? { agentConfigs: opts.agentConfigs } : {}),
         messageId: opts.messageId,
         send: opts.send,
         ...(opts.abortSignal ? { abortSignal: opts.abortSignal } : {}),

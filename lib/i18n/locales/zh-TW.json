@@ -3894,6 +3894,7 @@
   "blackboard": {
     "title": "黑板",
     "open": "黑板",
-    "empty": "這頁還沒有板書。"
+    "empty": "這頁還沒有板書。",
+    "persistConflict": "黑板同步衝突：已刷新為服務端最新內容。"
   }
 }

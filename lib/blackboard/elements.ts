@@ -68,19 +68,28 @@ function box(params: UnknownRecord, defaults: { width: number; height: number })
   };
 }
 
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
+const HEX_COLOR_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+
+/**
+ * Only hex colors reach storage or rendering; anything else falls back to the
+ * element default. The board never carries arbitrary CSS.
+ */
+function normalizeColor(value: unknown, fallback: string): string {
+  return typeof value === 'string' && HEX_COLOR_RE.test(value) ? value : fallback;
 }
 
-function paragraphHtml(content: string, fontSize: number): string {
-  const safe = escapeHtml(content).replace(/\r\n|\r|\n/g, '<br>');
-  return `<p style="font-size: ${fontSize}px;">${safe}</p>`;
+/**
+ * Markup-shaped content is refused at every entry (tool params and the API),
+ * and the renderer draws text as text nodes, so stored content is plain text
+ * by construction — there is no trusted HTML path into the board.
+ */
+function looksLikeMarkup(value: string): boolean {
+  return /<[a-zA-Z/!?]/.test(value);
 }
+
+const TEXT_LIMIT = 10_000;
+const LATEX_LIMIT = 10_000;
+const CODE_LIMIT = 30_000;
 
 function isRectangularStringMatrix(value: unknown): value is string[][] {
   if (!Array.isArray(value) || value.length === 0) return false;
@@ -113,13 +122,17 @@ export function validateBlackboardParams(
     case 'bb_write_text': {
       if (typeof p.content !== 'string' || p.content.trim().length === 0)
         return 'bb_write_text: content must be a non-empty string.';
-      if (p.fontSize !== undefined && (!finite(p.fontSize) || p.fontSize <= 0))
-        return 'bb_write_text: fontSize must be a positive number.';
+      if (p.content.length > TEXT_LIMIT)
+        return `bb_write_text: content must be at most ${TEXT_LIMIT} characters.`;
+      if (looksLikeMarkup(p.content))
+        return 'bb_write_text: content must be plain text; remove HTML/markup.';
       break;
     }
     case 'bb_write_latex': {
       if (typeof p.latex !== 'string' || p.latex.trim().length === 0)
         return 'bb_write_latex: latex must be a non-empty string.';
+      if (p.latex.length > LATEX_LIMIT)
+        return `bb_write_latex: latex must be at most ${LATEX_LIMIT} characters.`;
       break;
     }
     case 'bb_write_shape': {
@@ -147,6 +160,12 @@ export function validateBlackboardParams(
     case 'bb_write_table': {
       if (!isRectangularStringMatrix(p.data))
         return 'bb_write_table: data must be a non-empty rectangular string matrix (first row is the header).';
+      const rows = (p.data as string[][]).length;
+      const cols = (p.data as string[][])[0].length;
+      if (rows > 100 || cols > 20)
+        return 'bb_write_table: data must be at most 100 rows by 20 columns.';
+      if ((p.data as string[][]).some((row) => row.some((cell) => cell.length > 500)))
+        return 'bb_write_table: each cell must be at most 500 characters.';
       if (!finite(p.x) || !finite(p.y) || !finite(p.width) || !finite(p.height))
         return 'bb_write_table: x, y, width and height must be finite numbers.';
       if (p.width <= 0 || p.height <= 0)
@@ -156,6 +175,8 @@ export function validateBlackboardParams(
     case 'bb_write_code': {
       if (typeof p.code !== 'string' || p.code.length === 0)
         return 'bb_write_code: code must be a non-empty string.';
+      if (p.code.length > CODE_LIMIT)
+        return `bb_write_code: code must be at most ${CODE_LIMIT} characters.`;
       if (typeof p.language !== 'string' || p.language.trim().length === 0)
         return 'bb_write_code: language must be a non-empty string.';
       if (!finite(p.x) || !finite(p.y)) return 'bb_write_code: x and y must be finite numbers.';
@@ -191,7 +212,6 @@ export function buildBlackboardElement(
   const p = asRecord(params)!;
 
   if (action === 'bb_write_text') {
-    const fontSize = finite(p.fontSize) && p.fontSize > 0 ? p.fontSize : 18;
     const geometry = box(p, { width: 400, height: 100 });
     if (!geometry) return { ok: false, reason: 'bb_write_text: invalid geometry.' };
     return {
@@ -199,14 +219,15 @@ export function buildBlackboardElement(
       element: {
         id: elementId,
         type: 'text',
-        content: paragraphHtml(p.content as string, fontSize),
+        // Plain text only: the renderer draws it as text nodes, never HTML.
+        content: p.content as string,
         left: geometry.left,
         top: geometry.top,
         width: geometry.width,
         height: geometry.height,
         rotate: 0,
         defaultFontName: 'Microsoft YaHei',
-        defaultColor: typeof p.color === 'string' ? p.color : '#333333',
+        defaultColor: normalizeColor(p.color, '#333333'),
       },
     };
   }
@@ -225,7 +246,7 @@ export function buildBlackboardElement(
         height: geometry.height,
         rotate: 0,
         latex: p.latex as string,
-        color: typeof p.color === 'string' ? p.color : '#000000',
+        color: normalizeColor(p.color, '#000000'),
         fixedRatio: true,
       },
     };
@@ -246,7 +267,7 @@ export function buildBlackboardElement(
         width: geometry.width,
         height: geometry.height,
         rotate: 0,
-        fill: typeof p.fillColor === 'string' ? p.fillColor : '#5b9bd5',
+        fill: normalizeColor(p.fillColor, '#5b9bd5'),
         fixedRatio: false,
       },
     };
@@ -277,7 +298,7 @@ export function buildBlackboardElement(
         start: [startX - left, startY - top],
         end: [endX - left, endY - top],
         style: p.style === 'dashed' ? 'dashed' : 'solid',
-        color: typeof p.color === 'string' ? p.color : '#333333',
+        color: normalizeColor(p.color, '#333333'),
         points: markers,
       },
     };
@@ -337,4 +358,363 @@ export function buildBlackboardElement(
   };
   if (typeof p.fileName === 'string' && p.fileName.length > 0) element.fileName = p.fileName;
   return { ok: true, element: element as unknown as PPTElement };
+}
+
+// ==================== Stored-element whitelist (API gate) ====================
+
+const ELEMENT_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+
+type JsonObject = Record<string, unknown>;
+
+function isJsonObject(value: unknown): value is JsonObject {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function isPlainString(value: unknown, max: number): value is string {
+  return typeof value === 'string' && value.length > 0 && value.length <= max;
+}
+
+function checkShape(
+  el: JsonObject,
+  required: readonly string[],
+  allowed: ReadonlySet<string>,
+): string | null {
+  for (const key of required) {
+    if (!(key in el)) return `missing field "${key}"`;
+  }
+  for (const key of Object.keys(el)) {
+    if (!allowed.has(key)) return `unexpected field "${key}"`;
+  }
+  return null;
+}
+
+function checkBox(el: JsonObject): string | null {
+  if (
+    !isFiniteNumber(el.left) ||
+    !isFiniteNumber(el.top) ||
+    !isFiniteNumber(el.width) ||
+    !isFiniteNumber(el.height) ||
+    (el.width as number) <= 0 ||
+    (el.height as number) <= 0
+  ) {
+    return 'invalid geometry';
+  }
+  return null;
+}
+
+const ALLOWED_TEXT_KEYS = new Set([
+  'id',
+  'type',
+  'content',
+  'left',
+  'top',
+  'width',
+  'height',
+  'rotate',
+  'defaultFontName',
+  'defaultColor',
+]);
+const ALLOWED_LATEX_KEYS = new Set([
+  'id',
+  'type',
+  'latex',
+  'left',
+  'top',
+  'width',
+  'height',
+  'rotate',
+  'color',
+  'fixedRatio',
+]);
+const ALLOWED_SHAPE_KEYS = new Set([
+  'id',
+  'type',
+  'viewBox',
+  'path',
+  'left',
+  'top',
+  'width',
+  'height',
+  'rotate',
+  'fill',
+  'fixedRatio',
+]);
+const ALLOWED_LINE_KEYS = new Set([
+  'id',
+  'type',
+  'left',
+  'top',
+  'width',
+  'start',
+  'end',
+  'style',
+  'color',
+  'points',
+]);
+const ALLOWED_TABLE_KEYS = new Set([
+  'id',
+  'type',
+  'left',
+  'top',
+  'width',
+  'height',
+  'rotate',
+  'colWidths',
+  'cellMinHeight',
+  'data',
+  'outline',
+]);
+const ALLOWED_CODE_KEYS = new Set([
+  'id',
+  'type',
+  'language',
+  'lines',
+  'left',
+  'top',
+  'width',
+  'height',
+  'rotate',
+  'showLineNumbers',
+  'fontSize',
+  'fileName',
+]);
+const PRESET_SHAPE_PATHS = new Set(Object.values(SHAPE_PATHS));
+
+/**
+ * The API gate for stored blackboard elements: only the six bb_* element
+ * shapes, only their exact field sets (no smuggled `html`/`content` markup),
+ * plain-text content, preset shape paths and hex colors. Returns an error
+ * string to reject with (400), or null when the element may be persisted.
+ */
+export function validateStoredBlackboardElement(value: unknown): string | null {
+  if (!isJsonObject(value)) return 'element must be an object.';
+  const el = value;
+  const type = el.type;
+  if (
+    typeof type !== 'string' ||
+    !['text', 'latex', 'shape', 'line', 'table', 'code'].includes(type)
+  ) {
+    return 'unknown element type';
+  }
+  if ('autoHeight' in el || 'textOverflow' in el) return 'element sizing is out of contract';
+  if (typeof el.id !== 'string' || !ELEMENT_ID_RE.test(el.id)) return 'invalid element id';
+  if (el.rotate !== undefined && !isFiniteNumber(el.rotate)) return 'invalid rotate';
+
+  if (type === 'text') {
+    const shapeError = checkShape(
+      el,
+      [
+        'id',
+        'type',
+        'content',
+        'left',
+        'top',
+        'width',
+        'height',
+        'rotate',
+        'defaultFontName',
+        'defaultColor',
+      ],
+      ALLOWED_TEXT_KEYS,
+    );
+    if (shapeError) return shapeError;
+    if (typeof el.content !== 'string' || el.content.length === 0 || el.content.length > TEXT_LIMIT)
+      return 'invalid text content';
+    if (looksLikeMarkup(el.content)) return 'text content must be plain text';
+    if (!isPlainString(el.defaultFontName, 64)) return 'invalid font';
+    if (typeof el.defaultColor !== 'string' || !HEX_COLOR_RE.test(el.defaultColor))
+      return 'invalid color';
+    return checkBox(el);
+  }
+
+  if (type === 'latex') {
+    const shapeError = checkShape(
+      el,
+      ['id', 'type', 'latex', 'left', 'top', 'width', 'height', 'rotate'],
+      ALLOWED_LATEX_KEYS,
+    );
+    if (shapeError) return shapeError;
+    if (!isPlainString(el.latex, LATEX_LIMIT)) return 'invalid latex';
+    if ('color' in el && (typeof el.color !== 'string' || !HEX_COLOR_RE.test(el.color)))
+      return 'invalid color';
+    if ('fixedRatio' in el && typeof el.fixedRatio !== 'boolean') return 'invalid fixedRatio';
+    return checkBox(el);
+  }
+
+  if (type === 'shape') {
+    const shapeError = checkShape(
+      el,
+      [
+        'id',
+        'type',
+        'viewBox',
+        'path',
+        'left',
+        'top',
+        'width',
+        'height',
+        'rotate',
+        'fill',
+        'fixedRatio',
+      ],
+      ALLOWED_SHAPE_KEYS,
+    );
+    if (shapeError) return shapeError;
+    if (
+      !Array.isArray(el.viewBox) ||
+      el.viewBox.length !== 2 ||
+      !el.viewBox.every(isFiniteNumber) ||
+      (el.viewBox as number[]).some((n) => n <= 0)
+    )
+      return 'invalid viewBox';
+    if (typeof el.path !== 'string' || !PRESET_SHAPE_PATHS.has(el.path))
+      return 'path must be one of the preset bb shapes';
+    if (typeof el.fill !== 'string' || !HEX_COLOR_RE.test(el.fill)) return 'invalid fill';
+    if (typeof el.fixedRatio !== 'boolean') return 'invalid fixedRatio';
+    return checkBox(el);
+  }
+
+  if (type === 'line') {
+    const shapeError = checkShape(
+      el,
+      ['id', 'type', 'left', 'top', 'width', 'start', 'end', 'style', 'color', 'points'],
+      ALLOWED_LINE_KEYS,
+    );
+    if (shapeError) return shapeError;
+    if (
+      !isFiniteNumber(el.left) ||
+      !isFiniteNumber(el.top) ||
+      !isFiniteNumber(el.width) ||
+      (el.width as number) <= 0
+    )
+      return 'invalid geometry';
+    const pair = (v: unknown): boolean =>
+      Array.isArray(v) && v.length === 2 && v.every(isFiniteNumber);
+    if (!pair(el.start) || !pair(el.end)) return 'invalid endpoints';
+    if (el.style !== 'solid' && el.style !== 'dashed') return 'invalid style';
+    if (typeof el.color !== 'string' || !HEX_COLOR_RE.test(el.color)) return 'invalid color';
+    if (
+      !Array.isArray(el.points) ||
+      el.points.length !== 2 ||
+      !el.points.every((m) => m === '' || m === 'arrow')
+    )
+      return 'invalid points';
+    return null;
+  }
+
+  if (type === 'table') {
+    const shapeError = checkShape(
+      el,
+      [
+        'id',
+        'type',
+        'left',
+        'top',
+        'width',
+        'height',
+        'rotate',
+        'colWidths',
+        'cellMinHeight',
+        'data',
+        'outline',
+      ],
+      ALLOWED_TABLE_KEYS,
+    );
+    if (shapeError) return shapeError;
+    const boxError = checkBox(el);
+    if (boxError) return boxError;
+    if (!isFiniteNumber(el.cellMinHeight) || (el.cellMinHeight as number) <= 0)
+      return 'invalid cellMinHeight';
+    // data is a rectangular matrix of cell objects (PPTTableElement shape).
+    const data = el.data;
+    if (!Array.isArray(data) || data.length === 0 || data.length > 100) return 'invalid table data';
+    const columns = Array.isArray(data[0]) ? data[0].length : 0;
+    if (columns === 0 || columns > 20) return 'invalid table data';
+    for (const row of data) {
+      if (!Array.isArray(row) || row.length !== columns) return 'invalid table data';
+      for (const cell of row) {
+        if (!isJsonObject(cell)) return 'invalid table cell';
+        for (const key of Object.keys(cell)) {
+          if (!['id', 'colspan', 'rowspan', 'text'].includes(key))
+            return `unexpected table cell field "${key}"`;
+        }
+        if (typeof cell.id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(cell.id))
+          return 'invalid table cell id';
+        if (
+          typeof cell.colspan !== 'number' ||
+          !Number.isInteger(cell.colspan) ||
+          cell.colspan < 1 ||
+          typeof cell.rowspan !== 'number' ||
+          !Number.isInteger(cell.rowspan) ||
+          cell.rowspan < 1
+        )
+          return 'invalid table cell span';
+        if (typeof cell.text !== 'string' || cell.text.length > 500)
+          return 'invalid table cell text';
+      }
+    }
+    if (
+      !Array.isArray(el.colWidths) ||
+      el.colWidths.length !== columns ||
+      !el.colWidths.every(isFiniteNumber)
+    )
+      return 'invalid colWidths';
+    const outline = el.outline;
+    if (
+      !isJsonObject(outline) ||
+      !isFiniteNumber(outline.width) ||
+      (outline.style !== 'solid' && outline.style !== 'dashed') ||
+      typeof outline.color !== 'string' ||
+      !HEX_COLOR_RE.test(outline.color)
+    )
+      return 'invalid outline';
+    return null;
+  }
+
+  // code
+  const shapeError = checkShape(
+    el,
+    [
+      'id',
+      'type',
+      'language',
+      'lines',
+      'left',
+      'top',
+      'width',
+      'height',
+      'rotate',
+      'showLineNumbers',
+      'fontSize',
+    ],
+    ALLOWED_CODE_KEYS,
+  );
+  if (shapeError) return shapeError;
+  const boxError = checkBox(el);
+  if (boxError) return boxError;
+  if (typeof el.language !== 'string' || !/^[A-Za-z0-9_+#.-]{1,32}$/.test(el.language))
+    return 'invalid language';
+  if (typeof el.showLineNumbers !== 'boolean') return 'invalid showLineNumbers';
+  if (!isFiniteNumber(el.fontSize) || (el.fontSize as number) < 8 || (el.fontSize as number) > 72)
+    return 'invalid fontSize';
+  if ('fileName' in el && (typeof el.fileName !== 'string' || el.fileName.length > 128))
+    return 'invalid fileName';
+  if (!Array.isArray(el.lines) || el.lines.length === 0 || el.lines.length > 500)
+    return 'invalid code lines';
+  for (const line of el.lines) {
+    if (
+      !isJsonObject(line) ||
+      typeof line.id !== 'string' ||
+      !/^[A-Za-z0-9_-]{1,64}$/.test(line.id) ||
+      typeof line.content !== 'string' ||
+      line.content.length > 1000
+    ) {
+      return 'invalid code line';
+    }
+  }
+  return null;
 }

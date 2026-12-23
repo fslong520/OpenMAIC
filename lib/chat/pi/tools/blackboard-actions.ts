@@ -21,6 +21,7 @@ import {
   validateBlackboardParams,
   type BlackboardActionName,
 } from '@/lib/blackboard/elements';
+import { shouldExposeBlackboard } from '@/lib/blackboard/exposure';
 
 const OptionalNumber = Type.Optional(Type.Number());
 const OptionalString = Type.Optional(Type.String());
@@ -32,7 +33,6 @@ const BbWriteTextParams = Type.Object(
     y: Type.Number(),
     width: OptionalNumber,
     height: OptionalNumber,
-    fontSize: OptionalNumber,
     color: OptionalString,
   },
   { additionalProperties: false },
@@ -128,7 +128,7 @@ const BLACKBOARD_TOOL_LABELS: Record<BlackboardActionName, { label: string; desc
     bb_write_text: {
       label: 'Blackboard text',
       description:
-        'Write a short text box on the classroom blackboard (per-scene board, 1000x563 coordinates, keep boxes inside x=40..960, y=40..523). Use for step labels and key points. Parameters: { content: string, x: number, y: number, width?: number, height?: number, fontSize?: number, color?: string }',
+        'Write a short plain-text box on the classroom blackboard (per-scene board, 1000x563 coordinates, keep boxes inside x=40..960, y=40..523). No HTML/markup in content. Use for step labels and key points. Parameters: { content: string, x: number, y: number, width?: number, height?: number, color?: string (hex) }',
     },
     bb_write_latex: {
       label: 'Blackboard LaTeX',
@@ -165,16 +165,27 @@ const BLACKBOARD_TOOL_LABELS: Record<BlackboardActionName, { label: string; desc
 export interface BlackboardToolOptions {
   body: StatelessChatRequest;
   agent: AgentConfig;
+  agentConfigs?: readonly AgentConfig[];
   messageId: string;
   send: SendEvent;
   abortSignal?: AbortSignal;
 }
 
 /**
- * Build the bb_* tools for one QA turn. Gated by the caller on
- * enableWhiteboardTools (the QA request marker), never by allowedActions.
+ * Build the bb_* tools for one turn. The caller gates exposure on the QA
+ * session marker and the explainer role (see shouldExposeBlackboard); this
+ * builder itself never consults allowedActions.
  */
 export function buildBlackboardTools(opts: BlackboardToolOptions): AgentTool[] {
+  if (
+    !shouldExposeBlackboard({
+      sessionType: opts.body.config.sessionType,
+      agent: opts.agent,
+      ...(opts.agentConfigs ? { agentConfigs: opts.agentConfigs } : {}),
+    })
+  ) {
+    return [];
+  }
   const sceneId = opts.body.storeState.currentSceneId;
   const tools: AgentTool[] = [];
 
