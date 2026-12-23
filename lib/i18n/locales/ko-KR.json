@@ -3896,6 +3896,7 @@
     "open": "Blackboard",
     "empty": "No notes on this page yet.",
     "persistConflict": "Blackboard sync conflict: your unsaved write was discarded and the board reloaded from the server.",
-    "persistRejected": "Blackboard write rejected: the item was not saved and has been removed."
+    "persistRejected": "Blackboard write rejected: the item was not saved and has been removed.",
+    "replay": "Replay board animations"
   }
 }

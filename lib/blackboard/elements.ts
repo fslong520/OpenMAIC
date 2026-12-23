@@ -224,7 +224,7 @@ export function buildBlackboardElement(
         height: geometry.height,
         rotate: 0,
         defaultFontName: 'Microsoft YaHei',
-        defaultColor: normalizeColor(p.color, '#333333'),
+        defaultColor: normalizeColor(p.color, '#f5f2e8'),
       },
     };
   }
@@ -243,7 +243,7 @@ export function buildBlackboardElement(
         height: geometry.height,
         rotate: 0,
         latex: p.latex as string,
-        color: normalizeColor(p.color, '#000000'),
+        color: normalizeColor(p.color, '#f5f2e8'),
         fixedRatio: true,
       },
     };
@@ -264,7 +264,7 @@ export function buildBlackboardElement(
         width: geometry.width,
         height: geometry.height,
         rotate: 0,
-        fill: normalizeColor(p.fillColor, '#5b9bd5'),
+        fill: normalizeColor(p.fillColor, '#8fc7f5'),
         fixedRatio: false,
       },
     };
@@ -295,7 +295,7 @@ export function buildBlackboardElement(
         start: [startX - left, startY - top],
         end: [endX - left, endY - top],
         style: p.style === 'dashed' ? 'dashed' : 'solid',
-        color: normalizeColor(p.color, '#333333'),
+        color: normalizeColor(p.color, '#f5f2e8'),
         points: markers,
       },
     };
@@ -328,7 +328,7 @@ export function buildBlackboardElement(
         colWidths: Array.from({ length: columns }, () => 1 / columns),
         cellMinHeight: 36,
         data: cells,
-        outline: { width: 2, style: 'solid', color: '#eeece1' },
+        outline: { width: 2, style: 'solid', color: '#f5f2e8' },
       },
     };
   }

@@ -1,0 +1,100 @@
+/* Chalkboard surface + Manim-style entry keyframes for the classroom
+   blackboard dialog. Pure CSS, no external assets. */
+
+@keyframes bb-chalk-write {
+  from {
+    opacity: 0.35;
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    opacity: 1;
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+@keyframes bb-chalk-fade {
+  from {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes bb-line-grow {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes bb-shape-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes bb-shape-fill {
+  from {
+    fill-opacity: 0;
+  }
+  to {
+    fill-opacity: 1;
+  }
+}
+
+/* Title bar: dark, unified with the board. */
+.bb-bar {
+  background: #23382f;
+  border-bottom: 1px solid rgba(245, 242, 232, 0.18);
+}
+
+/* Backdrop around the framed board. */
+.bb-backdrop {
+  background: #1b2f27;
+}
+
+/* Wood frame around the chalk surface. */
+.bb-frame {
+  padding: 10px;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #6b5138 0%, #4a3826 100%);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+}
+
+/* The chalk surface itself: deep green with chalk-dust grain and smudges. */
+.bb-surface {
+  background-color: #2e4a3c;
+  background-image:
+    radial-gradient(ellipse 60% 45% at 22% 28%, rgba(255, 255, 255, 0.055), transparent 70%),
+    radial-gradient(ellipse 50% 40% at 78% 68%, rgba(255, 255, 255, 0.045), transparent 65%),
+    radial-gradient(circle at 62% 18%, rgba(255, 255, 255, 0.03), transparent 45%),
+    repeating-linear-gradient(
+      100deg,
+      rgba(255, 255, 255, 0.016) 0 2px,
+      rgba(255, 255, 255, 0) 2px 6px
+    );
+  box-shadow: inset 0 0 140px rgba(0, 0, 0, 0.42);
+  font-family: KaiTi, STKaiti, 'Kaiti SC', 'Noto Serif SC', 'Noto Serif CJK SC', 'Songti SC', serif;
+}
+
+.bb-empty {
+  color: rgba(245, 242, 232, 0.7);
+  font-style: italic;
+  letter-spacing: 0.04em;
+}
+
+/* Reduced motion: show everything immediately, replay becomes a no-op. */
+@media (prefers-reduced-motion: reduce) {
+  .bb-surface *,
+  .bb-surface {
+    animation: none !important;
+  }
+}
