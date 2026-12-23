@@ -780,7 +780,6 @@ export function buildCallAgentTool(opts: {
               ? buildBlackboardTools({
                   body: opts.body,
                   agent,
-                  agentConfigs: opts.agentConfigs,
                   messageId,
                   send,
                   abortSignal: childAbort.signal,
@@ -949,7 +948,6 @@ export function buildCallAgentTool(opts: {
         const childTools = buildChildActionTools({
           body: opts.body,
           agent,
-          agentConfigs: opts.agentConfigs,
           messageId,
           send,
           abortSignal: childAbort.signal,

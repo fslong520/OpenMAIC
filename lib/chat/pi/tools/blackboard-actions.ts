@@ -165,7 +165,6 @@ const BLACKBOARD_TOOL_LABELS: Record<BlackboardActionName, { label: string; desc
 export interface BlackboardToolOptions {
   body: StatelessChatRequest;
   agent: AgentConfig;
-  agentConfigs?: readonly AgentConfig[];
   messageId: string;
   send: SendEvent;
   abortSignal?: AbortSignal;
@@ -177,13 +176,7 @@ export interface BlackboardToolOptions {
  * builder itself never consults allowedActions.
  */
 export function buildBlackboardTools(opts: BlackboardToolOptions): AgentTool[] {
-  if (
-    !shouldExposeBlackboard({
-      sessionType: opts.body.config.sessionType,
-      agent: opts.agent,
-      ...(opts.agentConfigs ? { agentConfigs: opts.agentConfigs } : {}),
-    })
-  ) {
+  if (!shouldExposeBlackboard({ sessionType: opts.body.config.sessionType, agent: opts.agent })) {
     return [];
   }
   const sceneId = opts.body.storeState.currentSceneId;

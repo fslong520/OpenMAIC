@@ -2,10 +2,11 @@
  * Blackboard (bb_*) exposure gate.
  *
  * The tools are independent of the stored agent's allowedActions, but they
- * are still QA-only and explainer-only: a QA session spoken by the teacher
- * (or by an assistant when no teacher exists — the same explainer rule the
- * native child runtime uses) may draw on the blackboard; discussions,
- * lectures, students and unmarked sessions never see the tools, so the
+ * are still QA-only and explainer-only: in an explicit QA session both the
+ * teacher and the assistant may draw on the blackboard — real classrooms
+ * often answer through the assistant even when a teacher agent exists, so
+ * presence of a teacher must not gate the assistant off. Students,
+ * discussions, lectures and unmarked sessions never see the tools, so the
  * blackboard prompt obligations cannot leak into those turns.
  */
 
@@ -15,16 +16,9 @@ export interface BlackboardExposureInput {
   /** body.config.sessionType — only an explicit 'qa' counts. */
   sessionType?: string;
   agent: AgentConfig;
-  /** All agents of the request; needed to spot a missing teacher. */
-  agentConfigs?: readonly AgentConfig[];
 }
 
 export function shouldExposeBlackboard(input: BlackboardExposureInput): boolean {
   if (input.sessionType !== 'qa') return false;
-  if (input.agent.role === 'teacher') return true;
-  if (input.agent.role === 'assistant') {
-    const hasTeacher = (input.agentConfigs ?? []).some((candidate) => candidate.role === 'teacher');
-    if (!hasTeacher) return true;
-  }
-  return false;
+  return input.agent.role === 'teacher' || input.agent.role === 'assistant';
 }

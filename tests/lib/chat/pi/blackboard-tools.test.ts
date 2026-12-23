@@ -47,14 +47,12 @@ async function buildTools(opts: {
   enableWhiteboardTools: boolean;
   body?: StatelessChatRequest;
   agent?: AgentConfig;
-  agentConfigs?: AgentConfig[];
   send?: (event: StatelessEvent) => Promise<void>;
 }) {
   const { buildChildActionTools } = await import('@/lib/chat/pi/tools/classroom-actions');
   return buildChildActionTools({
     body: opts.body ?? makeBody(),
     agent: opts.agent ?? bareTeacher,
-    ...(opts.agentConfigs ? { agentConfigs: opts.agentConfigs } : {}),
     messageId: 'msg-1',
     send: opts.send ?? (async () => {}),
     onActionDone: vi.fn(),
@@ -133,18 +131,16 @@ describe('blackboard tool dispatch', () => {
 describe('blackboard exposure gate (QA session + explainer role only)', () => {
   const student = { ...bareTeacher, role: 'student' } as unknown as AgentConfig;
   const assistant = { ...bareTeacher, role: 'assistant' } as unknown as AgentConfig;
-  const hasTeacher = [{ ...bareTeacher, role: 'teacher' }] as unknown as AgentConfig[];
 
   it.each([
-    ['lecture session', makeBody('scene-1', 'lecture'), bareTeacher, undefined],
-    ['discussion session', makeBody('scene-1', 'discussion'), bareTeacher, undefined],
-    ['session without sessionType', makeBody('scene-1', null), bareTeacher, undefined],
-  ])('hides bb_* tools in a %s', async (_label, body, agent, agentConfigs) => {
+    ['lecture session', makeBody('scene-1', 'lecture'), bareTeacher],
+    ['discussion session', makeBody('scene-1', 'discussion'), bareTeacher],
+    ['session without sessionType', makeBody('scene-1', null), bareTeacher],
+  ])('hides bb_* tools in a %s', async (_label, body, agent) => {
     const tools = await buildTools({
       enableWhiteboardTools: true,
       body: body as StatelessChatRequest,
       agent: agent as AgentConfig,
-      ...(agentConfigs ? { agentConfigs: agentConfigs as AgentConfig[] } : {}),
     });
     const names = tools.map((tool) => tool.name);
     for (const bb of BLACKBOARD_ACTIONS) expect(names).not.toContain(bb);
@@ -156,22 +152,12 @@ describe('blackboard exposure gate (QA session + explainer role only)', () => {
     for (const bb of BLACKBOARD_ACTIONS) expect(names).not.toContain(bb);
   });
 
-  it('hides bb_* tools from an assistant when a teacher exists', async () => {
-    const tools = await buildTools({
-      enableWhiteboardTools: true,
-      agent: assistant,
-      agentConfigs: hasTeacher,
-    });
-    const names = tools.map((tool) => tool.name);
-    for (const bb of BLACKBOARD_ACTIONS) expect(names).not.toContain(bb);
-  });
-
-  it('shows bb_* tools to an assistant when no teacher exists', async () => {
-    const tools = await buildTools({
-      enableWhiteboardTools: true,
-      agent: assistant,
-      agentConfigs: [assistant],
-    });
+  it('shows bb_* tools to an assistant even when a teacher exists', async () => {
+    // Real QA turns are often answered by the assistant while a teacher
+    // agent is configured; the gate must not look at teacher presence.
+    const body = makeBody();
+    (body.config as { agentConfigs?: unknown }).agentConfigs = [bareTeacher];
+    const tools = await buildTools({ enableWhiteboardTools: true, body, agent: assistant });
     const names = tools.map((tool) => tool.name);
     for (const bb of BLACKBOARD_ACTIONS) expect(names).toContain(bb);
   });
