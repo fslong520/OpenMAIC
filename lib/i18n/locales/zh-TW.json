@@ -3890,5 +3890,10 @@
     "me": "我",
     "listening": "旁聽中",
     "whiteboardTitle": "課堂白板"
+  },
+  "blackboard": {
+    "title": "黑板",
+    "open": "黑板",
+    "empty": "這頁還沒有板書。"
   }
 }

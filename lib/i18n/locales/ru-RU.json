@@ -3890,5 +3890,10 @@
     "me": "Я",
     "listening": "Слушаю",
     "whiteboardTitle": "Доска занятия"
+  },
+  "blackboard": {
+    "title": "Blackboard",
+    "open": "Blackboard",
+    "empty": "No notes on this page yet."
   }
 }

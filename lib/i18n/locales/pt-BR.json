@@ -3890,5 +3890,10 @@
     "me": "Eu",
     "listening": "Ouvindo",
     "whiteboardTitle": "Quadro da aula"
+  },
+  "blackboard": {
+    "title": "Blackboard",
+    "open": "Blackboard",
+    "empty": "No notes on this page yet."
   }
 }

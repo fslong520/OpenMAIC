@@ -3890,5 +3890,10 @@
     "me": "Moi",
     "listening": "À l’écoute",
     "whiteboardTitle": "Tableau du cours"
+  },
+  "blackboard": {
+    "title": "Blackboard",
+    "open": "Blackboard",
+    "empty": "No notes on this page yet."
   }
 }

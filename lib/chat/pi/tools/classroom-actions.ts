@@ -7,6 +7,7 @@ import type { WhiteboardActionRecord } from '@/lib/orchestration/types';
 import type { StatelessChatRequest } from '@/lib/types/chat';
 import type { SendEvent } from '../types';
 import { legacyShapeCompatibilityError } from '@/lib/whiteboard/legacy-shape';
+import { buildBlackboardTools } from './blackboard-actions';
 
 const SpotlightParams = Type.Object({
   elementId: Type.String(),
@@ -811,6 +812,21 @@ export function buildChildActionTools(opts: {
         'Close the whiteboard and return to the slide.',
         EmptyParams,
       ),
+    );
+  }
+
+  // Blackboard (bb_*) tools ride every QA request regardless of the stored
+  // agent's allowedActions: they are an independent event channel with their
+  // own store and persistence, never DSL actions on stage.whiteboard.
+  if (opts.enableWhiteboardTools) {
+    tools.push(
+      ...buildBlackboardTools({
+        body: opts.body,
+        agent: opts.agent,
+        messageId: opts.messageId,
+        send: opts.send,
+        ...(opts.abortSignal ? { abortSignal: opts.abortSignal } : {}),
+      }),
     );
   }
 

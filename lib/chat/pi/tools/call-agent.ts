@@ -53,6 +53,7 @@ import {
 } from './classroom-actions';
 import { buildNativeSpotlightTool } from './native-spotlight';
 import { buildNativeWhiteboardTools } from './native-whiteboard';
+import { buildBlackboardTools } from './blackboard-actions';
 import { createNativeWhiteboardObservation } from '../whiteboard-observation';
 import { legacyShapeCompatibilityError } from '@/lib/whiteboard/legacy-shape';
 import type { WhiteboardRuntimeService } from '@/lib/whiteboard/runtime/store';
@@ -771,6 +772,17 @@ export function buildCallAgentTool(opts: {
                   requestStartManualVisibilityRevision:
                     opts.requestStartManualVisibilityRevision ?? 0,
                   observation: whiteboardObservation,
+                })
+              : []),
+            // Blackboard (bb_*) tools: QA-only, independent of allowedActions
+            // and of the native whiteboard service (client persists them).
+            ...(opts.enableWhiteboardTools
+              ? buildBlackboardTools({
+                  body: opts.body,
+                  agent,
+                  messageId,
+                  send,
+                  abortSignal: childAbort.signal,
                 })
               : []),
           ];

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { BLACKBOARD_ACTIONS } from '@/lib/blackboard/elements';
 import type { AgentConfig } from '@/lib/orchestration/registry/types';
 import type { AgentTurnSummary } from '@/lib/orchestration/types';
 import type { StatelessChatRequest, StatelessEvent } from '@/lib/types/chat';
@@ -422,11 +423,11 @@ describe('Native Child production consumer', () => {
       'Selected element evidence: scene-other/other-element',
     );
     expect(first.details).toMatchObject({
-      availableToolNames: ['read', 'web_search'],
+      availableToolNames: ['read', ...BLACKBOARD_ACTIONS, ...['web_search']],
       elementReferenceEvidence: packet.metadata,
     });
     expect(second.details).toMatchObject({
-      availableToolNames: ['read', 'web_search'],
+      availableToolNames: ['read', ...BLACKBOARD_ACTIONS, ...['web_search']],
       elementReferenceEvidence: packet.metadata,
     });
     expect(harness.events.some((event) => event.type === 'action')).toBe(false);
@@ -444,11 +445,11 @@ describe('Native Child production consumer', () => {
     const second = await execute(harness);
 
     expect(first.details).toMatchObject({
-      availableToolNames: ['read', 'web_search'],
+      availableToolNames: ['read', ...BLACKBOARD_ACTIONS, ...['web_search']],
       elementReferenceEvidence: packet.metadata,
     });
     expect(second.details).toMatchObject({
-      availableToolNames: ['read', 'web_search'],
+      availableToolNames: ['read', ...BLACKBOARD_ACTIONS, ...['web_search']],
       elementReferenceEvidence: packet.metadata,
     });
     expect(harness.events.some((event) => event.type === 'action')).toBe(false);
@@ -484,7 +485,7 @@ describe('Native Child production consumer', () => {
     });
     expect(second.details).not.toHaveProperty('sceneEvidence');
     expect(second.details).toMatchObject({
-      availableToolNames: ['read', 'spotlight', 'web_search'],
+      availableToolNames: ['read', 'spotlight', ...BLACKBOARD_ACTIONS, 'web_search'],
     });
     expect(takeSceneEvidence).toHaveBeenCalledTimes(2);
     expect(JSON.stringify(mocks.streamLLM.mock.calls[0]?.[0])).toContain(
@@ -541,7 +542,7 @@ describe('Native Child production consumer', () => {
     expect(result).toMatchObject({
       details: {
         runtimeMode: 'native',
-        availableToolNames: ['read', 'spotlight', 'web_search'],
+        availableToolNames: ['read', 'spotlight', ...BLACKBOARD_ACTIONS, 'web_search'],
         text: 'This is the key idea.',
         sceneEvidence: [expect.objectContaining({ sceneId: 'scene-current' })],
         nativeChildRun: {
@@ -616,7 +617,7 @@ describe('Native Child production consumer', () => {
     );
     expect(result).toMatchObject({
       details: {
-        availableToolNames: ['read', 'web_search'],
+        availableToolNames: ['read', ...BLACKBOARD_ACTIONS, ...['web_search']],
         sceneEvidence: [expect.objectContaining({ sceneId: 'scene-other' })],
       },
     });
@@ -638,7 +639,7 @@ describe('Native Child production consumer', () => {
     expect(result).toMatchObject({
       details: {
         runtimeMode: 'native',
-        availableToolNames: ['read', 'web_search'],
+        availableToolNames: ['read', ...BLACKBOARD_ACTIONS, ...['web_search']],
         nativeChildRun: { status: 'completed' },
       },
     });
@@ -685,7 +686,7 @@ describe('Native Child production consumer', () => {
     );
     expect(result.details).toMatchObject({
       runtimeMode: 'native',
-      availableToolNames: ['read', 'web_search'],
+      availableToolNames: ['read', ...BLACKBOARD_ACTIONS, ...['web_search']],
     });
   });
 
@@ -707,7 +708,9 @@ describe('Native Child production consumer', () => {
     expect((mocks.streamLLM.mock.calls[0]?.[0] as { tools?: object }).tools).toHaveProperty(
       'web_search',
     );
-    expect(result.details).toMatchObject({ availableToolNames: ['read', 'web_search'] });
+    expect(result.details).toMatchObject({
+      availableToolNames: ['read', ...BLACKBOARD_ACTIONS, ...['web_search']],
+    });
   });
 
   it('does not instantiate or read the Legacy whiteboard shadow state', async () => {
@@ -766,7 +769,7 @@ describe('Native Child production consumer', () => {
     ]);
     expect(result).toMatchObject({
       details: {
-        availableToolNames: ['read', 'web_search'],
+        availableToolNames: ['read', ...BLACKBOARD_ACTIONS, ...['web_search']],
         nativeChildRun: {
           status: 'completed',
           attemptCount: 1,

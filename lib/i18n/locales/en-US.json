@@ -3890,5 +3890,10 @@
     "me": "Me",
     "listening": "Listening",
     "whiteboardTitle": "Classroom whiteboard"
+  },
+  "blackboard": {
+    "title": "Blackboard",
+    "open": "Blackboard",
+    "empty": "No notes on this page yet."
   }
 }

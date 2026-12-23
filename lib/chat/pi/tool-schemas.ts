@@ -56,6 +56,20 @@ export function getActionDescriptions(allowedActions: string[]): string {
       'Delete a specific element from the whiteboard by its ID. Use to remove an outdated, incorrect, or overlapping element without clearing the entire board. Parameters: { elementId: string }',
     wb_close:
       'Close the whiteboard and return to the slide view. Do not close merely because your own drawing is complete. Keep it open when the current instruction or a later classroom agent still needs the board. Close only when explicitly requested, or before returning to slide-only actions such as spotlight or laser. Parameters: {}',
+    bb_write_text:
+      'Write a short text box on the classroom blackboard (separate per-scene board, 1000x563 coordinates, keep boxes inside x=40..960 and y=40..523). Use for step labels and key points while explaining. Parameters: { content: string, x: number, y: number, width?: number, height?: number, fontSize?: number, color?: string }',
+    bb_write_latex:
+      'Write a LaTeX formula on the classroom blackboard (1000x563 coordinates). Use for equations and derivations. Parameters: { latex: string, x: number, y: number, width?: number, height?: number, color?: string }',
+    bb_write_shape:
+      'Write a shape on the classroom blackboard (1000x563 coordinates). Parameters: { shape: "rectangle"|"circle"|"triangle", x: number, y: number, width: number, height: number, fillColor?: string }',
+    bb_write_line:
+      'Write a line or arrow on the classroom blackboard (1000x563 coordinates). Use for connections, flows and annotations. Parameters: { startX: number, startY: number, endX: number, endY: number, color?: string, width?: number, style?: "solid"|"dashed", points?: ["","arrow"]|["arrow",""]|["arrow","arrow"]|["",""] }',
+    bb_write_table:
+      'Write a table on the classroom blackboard (1000x563 coordinates). Use for structured comparison data. Parameters: { x: number, y: number, width: number, height: number, data: string[][] (first row is the header) }',
+    bb_write_code:
+      'Write a code block on the classroom blackboard (1000x563 coordinates). Parameters: { language: string, code: string (use \\n for newlines), x: number, y: number, width?: number, height?: number, fileName?: string }',
+    bb_clear:
+      'Clear the classroom blackboard of the current scene. Use only when starting an unrelated topic. Parameters: {}',
     play_video:
       'Start playback of a video element on the current slide. Synchronous — blocks until the video finishes playing. Use a speech action before this to introduce the video. Parameters: { elementId: string }',
   };

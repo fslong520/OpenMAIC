@@ -3890,5 +3890,10 @@
     "me": "أنا",
     "listening": "يستمع",
     "whiteboardTitle": "سبورة الدرس"
+  },
+  "blackboard": {
+    "title": "Blackboard",
+    "open": "Blackboard",
+    "empty": "No notes on this page yet."
   }
 }

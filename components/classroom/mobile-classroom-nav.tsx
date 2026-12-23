@@ -1,7 +1,8 @@
 'use client';
 
-import { BookOpen, List, MessageSquare, Users } from 'lucide-react';
+import { BookOpen, List, MessageSquare, Presentation, Users } from 'lucide-react';
 import { useI18n } from '@/lib/hooks/use-i18n';
+import { useBlackboardStore } from '@/lib/store/blackboard';
 
 export type ClassroomPanel = 'directory' | 'lecture' | 'chat';
 
@@ -20,6 +21,8 @@ export function MobileClassroomNav({
   readonly onSelect: (panel: ClassroomPanel | null) => void;
 }) {
   const { t } = useI18n();
+  const blackboardOpen = useBlackboardStore((s) => s.open);
+  const setBlackboardOpen = useBlackboardStore((s) => s.setOpen);
   return (
     <nav
       className="mobile-classroom-nav"
@@ -56,6 +59,16 @@ export function MobileClassroomNav({
           )}
         </button>
       ))}
+      <button
+        type="button"
+        aria-label={t('blackboard.open')}
+        aria-pressed={blackboardOpen}
+        data-testid="mobile-nav-blackboard"
+        onClick={() => setBlackboardOpen(!blackboardOpen)}
+      >
+        <Presentation size={20} aria-hidden />
+        <span>{t('blackboard.open')}</span>
+      </button>
     </nav>
   );
 }

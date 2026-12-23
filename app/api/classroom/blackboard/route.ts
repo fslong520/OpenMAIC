@@ -1,0 +1,124 @@
+/**
+ * Classroom blackboard persistence API.
+ *
+ * GET  ?stageId=&sceneId=            → owner-scoped board for one scene
+ * POST { stageId, sceneId, op }      → append one element or clear the board
+ *
+ * Owner scope comes from the request credential (resolveRequestOwner), never
+ * from the body. Appends reconcile against the runtime seq with a bounded
+ * retry so concurrent classroom writers converge instead of failing.
+ */
+
+import { NextRequest, NextResponse } from 'next/server';
+import { RuntimeAppendConflictError } from '@openmaic/storage';
+import { resolveRequestOwner } from '@/lib/server/identity/resolve';
+import { invalidOwnerCredentialResponse } from '@/lib/server/identity/with-owner';
+import {
+  classroomBlackboardPayload,
+  createClassroomBlackboardService,
+  isValidBlackboardId,
+} from '@/lib/blackboard/server';
+
+function badRequest(message: string): NextResponse {
+  return NextResponse.json({ error: message }, { status: 400 });
+}
+
+export async function GET(req: NextRequest) {
+  const owner = await resolveRequestOwner(req);
+  if (!owner.ok) return invalidOwnerCredentialResponse();
+
+  const stageId = req.nextUrl.searchParams.get('stageId');
+  const sceneId = req.nextUrl.searchParams.get('sceneId');
+  if (!isValidBlackboardId(stageId) || !isValidBlackboardId(sceneId)) {
+    return badRequest('stageId and sceneId are required.');
+  }
+
+  const service = await createClassroomBlackboardService(owner.principal.ownerId, sceneId);
+  if (!service) {
+    return NextResponse.json({ elements: [], lastSeq: null, persisted: false });
+  }
+  try {
+    const state = await service.read(stageId);
+    return NextResponse.json({
+      elements: state.whiteboard?.elements ?? [],
+      lastSeq: state.lastSeq,
+      persisted: true,
+    });
+  } catch (error) {
+    console.warn('[blackboard] read failed', error);
+    return NextResponse.json({ error: 'blackboard read failed' }, { status: 500 });
+  }
+}
+
+const MAX_APPEND_ATTEMPTS = 3;
+
+export async function POST(req: NextRequest) {
+  const owner = await resolveRequestOwner(req);
+  if (!owner.ok) return invalidOwnerCredentialResponse();
+
+  let body: unknown;
+  try {
+    body = await req.json();
+  } catch {
+    return badRequest('Invalid JSON body.');
+  }
+  const record = body && typeof body === 'object' ? (body as Record<string, unknown>) : null;
+  if (!record) return badRequest('Body must be an object.');
+  const { stageId, sceneId, op, element } = record;
+  if (!isValidBlackboardId(stageId) || !isValidBlackboardId(sceneId)) {
+    return badRequest('stageId and sceneId are required.');
+  }
+  if (op !== 'append' && op !== 'clear') {
+    return badRequest('op must be append or clear.');
+  }
+  if (op === 'append' && (!element || typeof element !== 'object' || Array.isArray(element))) {
+    return badRequest('append requires an element object.');
+  }
+
+  const service = await createClassroomBlackboardService(owner.principal.ownerId, sceneId);
+  if (!service) {
+    return NextResponse.json({ elements: [], lastSeq: null, persisted: false });
+  }
+
+  const payload = classroomBlackboardPayload(
+    op === 'clear'
+      ? { kind: 'elements_cleared' }
+      : { kind: 'element_added', element: element as never },
+  );
+
+  try {
+    let lastKnownSeq: number | null = null;
+    for (let attempt = 0; attempt < MAX_APPEND_ATTEMPTS; attempt += 1) {
+      const state = await service.read(stageId);
+      lastKnownSeq = state.lastSeq;
+      try {
+        const appended = await service.append({
+          stageId,
+          expectedLastSeq: state.lastSeq,
+          payload,
+        });
+        return NextResponse.json({
+          elements: appended.state.whiteboard?.elements ?? [],
+          lastSeq: appended.state.lastSeq,
+          persisted: true,
+        });
+      } catch (error) {
+        if (error instanceof RuntimeAppendConflictError) continue;
+        throw error;
+      }
+    }
+    return NextResponse.json(
+      { error: 'blackboard write conflict', lastSeq: lastKnownSeq },
+      { status: 409 },
+    );
+  } catch (error) {
+    // Validation failures (bad element shape) surface as 400; anything else
+    // is a server-side failure. The client keeps its optimistic board either way.
+    const message = error instanceof Error ? error.message : String(error);
+    if (/schema|invalid|contract|finite|element/i.test(message)) {
+      return badRequest(message);
+    }
+    console.warn('[blackboard] write failed', error);
+    return NextResponse.json({ error: 'blackboard write failed' }, { status: 500 });
+  }
+}

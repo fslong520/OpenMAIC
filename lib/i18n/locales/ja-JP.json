@@ -3890,5 +3890,10 @@
     "me": "自分",
     "listening": "聴講中",
     "whiteboardTitle": "授業ホワイトボード"
+  },
+  "blackboard": {
+    "title": "Blackboard",
+    "open": "Blackboard",
+    "empty": "No notes on this page yet."
   }
 }

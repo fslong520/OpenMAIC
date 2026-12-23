@@ -3890,5 +3890,10 @@
     "me": "나",
     "listening": "청강 중",
     "whiteboardTitle": "수업 화이트보드"
+  },
+  "blackboard": {
+    "title": "Blackboard",
+    "open": "Blackboard",
+    "empty": "No notes on this page yet."
   }
 }

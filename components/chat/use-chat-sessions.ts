@@ -27,6 +27,8 @@ import type { Stage } from '@/lib/types/stage';
 import type { UIMessage } from 'ai';
 import { useStageStore } from '@/lib/store';
 import { useCanvasStore } from '@/lib/store/canvas';
+import { useBlackboardStore } from '@/lib/store/blackboard';
+import { isBlackboardAction } from '@/lib/blackboard/elements';
 import { useSettingsStore } from '@/lib/store/settings';
 import { useUserProfileStore } from '@/lib/store/user-profile';
 import { useAgentRegistry } from '@/lib/orchestration/registry/store';
@@ -1117,6 +1119,20 @@ export function useChatSessions(options: UseChatSessionsOptions = {}) {
               }),
             );
 
+            // Blackboard (bb_*) actions never reach the stage ActionEngine:
+            // they append to the per-scene blackboard store and persist
+            // through /api/classroom/blackboard.
+            if (isBlackboardAction(data.actionName)) {
+              const sceneId =
+                typeof data.params?.sceneId === 'string' && data.params.sceneId
+                  ? data.params.sceneId
+                  : (useStageStore.getState().currentSceneId ?? '');
+              if (sceneId) {
+                useBlackboardStore.getState().applyAction(sceneId, data.actionName, data.params);
+              }
+              return;
+            }
+
             // Whiteboard effects mutate shared stage state after animation delays,
             // so keep them ordered. Long-running media playback stays interruptible.
             try {
@@ -1847,6 +1863,8 @@ export function useChatSessions(options: UseChatSessionsOptions = {}) {
       abortControllerRef.current = controller;
       streamingSessionIdRef.current = sessionId;
       setIsStreaming(true);
+      // A new learner message starts a new turn: re-arm the blackboard auto-show.
+      useBlackboardStore.getState().beginTurn();
 
       const now = Date.now();
       const userMessageId = `user-${now}`;

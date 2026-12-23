@@ -17,7 +17,8 @@ import { cn } from '@/lib/utils';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { useStageStore } from '@/lib/store';
 import { buildLectureNotes } from '@/lib/chat/lecture-notes';
-import { PanelRightClose, BookOpen, MessageSquare } from 'lucide-react';
+import { PanelRightClose, BookOpen, MessageSquare, Presentation } from 'lucide-react';
+import { useBlackboardStore } from '@/lib/store/blackboard';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import {
   useChatSessions,
@@ -131,6 +132,8 @@ export const ChatArea = forwardRef<ChatAreaRef, ChatAreaProps>(
     ref,
   ) => {
     const { t } = useI18n();
+    const blackboardOpen = useBlackboardStore((s) => s.open);
+    const setBlackboardOpen = useBlackboardStore((s) => s.setOpen);
     const scenes = useStageStore((s) => s.scenes);
     const {
       sessions,
@@ -420,6 +423,23 @@ export const ChatArea = forwardRef<ChatAreaRef, ChatAreaProps>(
                   )}
                 </TabsTrigger>
               </TabsList>
+
+              <button
+                type="button"
+                onClick={() => setBlackboardOpen(!blackboardOpen)}
+                aria-label={t('blackboard.open')}
+                aria-pressed={blackboardOpen}
+                title={t('blackboard.open')}
+                data-testid="blackboard-toggle"
+                className={cn(
+                  'w-7 h-7 shrink-0 rounded-lg flex items-center justify-center transition-all duration-200 active:scale-90 ring-1 ring-black/[0.04] dark:ring-white/[0.06]',
+                  blackboardOpen
+                    ? 'bg-amber-100 text-amber-700 hover:bg-amber-200 dark:bg-amber-900/40 dark:text-amber-300'
+                    : 'bg-gray-100/80 dark:bg-gray-800/80 text-gray-500 dark:text-gray-400 hover:bg-gray-200/90 dark:hover:bg-gray-700/90 hover:text-gray-700 dark:hover:text-gray-200',
+                )}
+              >
+                <Presentation className="w-4 h-4" aria-hidden />
+              </button>
 
               {onCollapseChange && (
                 <button

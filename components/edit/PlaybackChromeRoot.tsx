@@ -13,6 +13,7 @@ import {
   type ClassroomPanel,
 } from '@/components/classroom/mobile-classroom-nav';
 import '@/components/classroom/mobile-classroom.css';
+import { BlackboardDialog } from '@/components/classroom/blackboard/BlackboardDialog';
 import { useModelCapabilities } from '@/lib/model-settings/use-model-settings';
 import { toast } from 'sonner';
 import {
@@ -2502,6 +2503,9 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
             <div className="mobile-classroom-composer" ref={setMobileComposerHost} />
           </>
         )}
+
+        {/* Classroom blackboard modal (bb_* channel, per scene) */}
+        <BlackboardDialog />
 
         {/* Scene switch confirmation dialog */}
         <AlertDialog

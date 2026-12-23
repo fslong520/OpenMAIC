@@ -225,6 +225,7 @@ export function buildChildPrompt(
     'Available actions for this turn:',
     getActionDescriptions(availableActions),
     buildSmartWhiteboardGuidelines(agent.role, availableActions),
+    buildBlackboardGuidelines(availableActions),
     buildLiveSessionContext(body.piSessionBoundary),
     'Example:',
     '[{"type":"action","name":"spotlight","params":{"elementId":"text_1"}},{"type":"text","content":"看这里，这一步是后面机制成立的关键。"}]',
@@ -306,6 +307,7 @@ export function buildNativeChildPrompt(
         ]
       : []),
     ...nativeWhiteboardGuidance,
+    buildBlackboardGuidelines(availableTools),
     ...(availableTools.includes('wb_draw_shape')
       ? [
           '# Native whiteboard shapes',
@@ -425,6 +427,27 @@ function buildLiveSessionContext(boundary: StatelessChatRequest['piSessionBounda
     'Use the current slide and whiteboard state below to decide whether the existing board remains relevant.',
   );
   return lines.join('\n');
+}
+
+/**
+ * Blackboard (bb_*) guidance. Present only when the turn actually exposes
+ * the bb_* tools (legacy child tool list or native tool inventory), so turns
+ * without blackboard access get no blackboard obligations.
+ */
+export function buildBlackboardGuidelines(availableActions: readonly string[]): string {
+  const hasBlackboard = availableActions.some((action) => action.startsWith('bb_'));
+  if (!hasBlackboard) return '';
+
+  return [
+    '',
+    '# Classroom Blackboard (bb_* tools)',
+    '- The blackboard is a separate per-scene board, not the slide. Coordinates are 1000 x 563; keep element boxes inside x=40..960 and y=40..523 and leave at least 24px between elements.',
+    '- You MUST use the blackboard for mechanism, cause/effect, derivation, multi-step, process, and comparison explanations. Text-only is not enough for these.',
+    '- When the learner says they did not understand (e.g. 没听懂, 不明白, 听不懂, 再讲一遍), you MUST re-explain the CURRENT page on the blackboard: break the page into key points and write them step by step with bb_write_* tools. Do not merely repeat your previous text answer.',
+    '- For simple facts, short definitions, or one-sentence answers, reply in text without drawing.',
+    '- Write progressively: several small bb_write_* calls in the order you explain, each paired with short speech, so the board builds up step by step. Use bb_clear only when starting an unrelated topic on this scene.',
+    '- If the blackboard tools are unavailable for this turn or there is no current page, fall back to a spoken explanation; never fail the turn because of the blackboard.',
+  ].join('\n');
 }
 
 function buildSmartWhiteboardGuidelines(role: string, availableActions: string[]): string {

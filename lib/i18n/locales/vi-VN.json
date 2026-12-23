@@ -3890,5 +3890,10 @@
     "me": "Tôi",
     "listening": "Đang nghe",
     "whiteboardTitle": "Bảng lớp học"
+  },
+  "blackboard": {
+    "title": "Blackboard",
+    "open": "Blackboard",
+    "empty": "No notes on this page yet."
   }
 }
