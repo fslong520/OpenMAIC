@@ -7,10 +7,18 @@
  * /api/classroom/blackboard. Auto-show: the first write of a turn pops the
  * dialog unless the user closed it during this turn; the button can reopen.
  *
- * `loaded` flips only on a successful server read. A write before any read
- * (fresh page load) queues the POST behind a GET + merge, so the board ends
- * up as server history first and local writes after — history is never
- * dropped by the first write of a session.
+ * Consistency model:
+ * - `loaded` flips only on a successful server read.
+ * - Every accepted write appends to a per-scene ordered `pendingOps` log,
+ *   including `clear` tombstones. A server read never merges blindly: the
+ *   server elements are replayed through the pending log (clear wipes,
+ *   appends re-add, deduped by id), so a refresh-then-clear keeps the old
+ *   board out instead of resurrecting it.
+ * - A confirmed POST drops its op from the log; a 409 drops the rejected op
+ *   (the write is discarded with a user-visible notice) and re-reads server
+ *   truth. A failed GET leaves the log intact and retries on the next op.
+ * - Switching stage (another class/owner in the same tab) drops all boards
+ *   and pending ops so nothing bleeds across classrooms.
  */
 
 import { create } from 'zustand';
@@ -38,31 +46,74 @@ export interface BlackboardStoreState {
   loadBoard: (sceneId: string, serverElements: PPTElement[]) => void;
 }
 
+type PersistOp = { kind: 'append'; element: PPTElement } | { kind: 'clear' };
+
+// Ordered log of not-yet-confirmed writes per scene. Clear is a tombstone:
+// replaying the log over server elements must wipe, not merge, at that point.
+const pendingOps = new Map<string, PersistOp[]>();
+
 // One queue per page: bb_* events apply to the UI immediately, while their
-// persistence POSTs run in arrival order so the server op log matches.
+// persistence GET/POST tasks run in arrival order.
 let persistQueue: Promise<void> = Promise.resolve();
 
-/** Test seam: wait for queued persistence writes. */
+/** Test seam: wait for queued persistence work. */
 export function __blackboardPersistBarrier(): Promise<void> {
   return persistQueue;
 }
 
-function enqueuePersist(stageId: string, sceneId: string, op: Record<string, unknown>): void {
+function pushPendingOp(sceneId: string, op: PersistOp): void {
+  const log = pendingOps.get(sceneId);
+  if (log) log.push(op);
+  else pendingOps.set(sceneId, [op]);
+}
+
+function dropPendingOp(sceneId: string, op: PersistOp): void {
+  const log = pendingOps.get(sceneId);
+  if (!log) return;
+  const index = log.indexOf(op);
+  if (index >= 0) log.splice(index, 1);
+}
+
+/** Server history replayed through the pending log: clear wipes, appends re-add. */
+function replayServerBoard(sceneId: string, serverElements: PPTElement[]): PPTElement[] {
+  let elements = [...serverElements];
+  const seen = new Set(elements.map((element) => element.id));
+  for (const op of pendingOps.get(sceneId) ?? []) {
+    if (op.kind === 'clear') {
+      elements = [];
+      seen.clear();
+    } else if (!seen.has(op.element.id)) {
+      elements.push(op.element);
+      seen.add(op.element.id);
+    }
+  }
+  return elements;
+}
+
+function enqueuePersist(stageId: string, sceneId: string, op: PersistOp): void {
   persistQueue = persistQueue.then(async () => {
     try {
-      // First write of this page: pull server history before the POST so a
-      // refresh-then-write flow shows old board + new write, never new-only.
+      // First write of this page: pull server history (replayed through the
+      // pending log) before the POST so history is never dropped or
+      // resurrected by the first write of a session.
       if (!useBlackboardStore.getState().boards[sceneId]?.loaded) {
         await loadFromServer(stageId, sceneId);
       }
       const response = await fetch('/api/classroom/blackboard', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ stageId, sceneId, ...op }),
+        body: JSON.stringify({
+          stageId,
+          sceneId,
+          op: op.kind === 'clear' ? 'clear' : 'append',
+          ...(op.kind === 'append' ? { element: op.element } : {}),
+        }),
       });
       if (response.status === 409) {
-        // The server op log moved: converge the visible board to server
-        // truth and tell the user instead of failing silently.
+        // The server op log moved: discard this rejected write, converge the
+        // visible board to server truth plus the remaining pending log, and
+        // tell the user instead of failing silently.
+        dropPendingOp(sceneId, op);
         await loadFromServer(stageId, sceneId);
         toast.error(getClientTranslation('blackboard.persistConflict'));
         return;
@@ -70,9 +121,11 @@ function enqueuePersist(stageId: string, sceneId: string, op: Record<string, unk
       if (!response.ok) {
         throw new Error(`blackboard persist failed: HTTP ${response.status}`);
       }
+      dropPendingOp(sceneId, op);
     } catch (error) {
-      // Optimistic UI stays; a failed write is logged, never thrown into the
-      // stream consumer. Refresh will refetch whatever the server committed.
+      // Optimistic UI stays; the op remains in the pending log so the next
+      // read replays it, and the failure is logged, never thrown into the
+      // stream consumer.
       console.warn('[blackboard] persist failed', error);
     }
   });
@@ -94,20 +147,23 @@ export const useBlackboardStore = create<BlackboardStoreState>((set) => ({
       return;
     }
 
+    const op: PersistOp =
+      actionName === 'bb_clear'
+        ? { kind: 'clear' }
+        : { kind: 'append', element: built.element as PPTElement };
+
     set((state) => {
       const board = state.boards[sceneId] ?? { elements: [], loaded: false };
-      const elements =
-        actionName === 'bb_clear' ? [] : [...board.elements, built.element as PPTElement];
+      const elements = op.kind === 'clear' ? [] : [...board.elements, op.element];
       return {
         boards: { ...state.boards, [sceneId]: { elements, loaded: board.loaded } },
         open: state.dismissedThisTurn ? state.open : true,
       };
     });
+    pushPendingOp(sceneId, op);
 
     const stageId = useStageStore.getState().stage?.id;
     if (!stageId) return;
-    const op =
-      actionName === 'bb_clear' ? { op: 'clear' } : { op: 'append', element: built.element };
     enqueuePersist(stageId, sceneId, op);
   },
 
@@ -120,24 +176,18 @@ export const useBlackboardStore = create<BlackboardStoreState>((set) => ({
   },
 
   /**
-   * Merge server history with local optimistic writes: server elements
-   * first, then local ones the server does not have yet (deduped by id).
+   * Replace the board with server history replayed through the pending log.
    * Only called from a successful read, so `loaded` flips here — never on
    * an optimistic write.
    */
   loadBoard(sceneId, serverElements) {
     if (!sceneId) return;
-    set((state) => {
-      const localPending = state.boards[sceneId]?.elements ?? [];
-      const serverIds = new Set(serverElements.map((element) => element.id));
-      const pending = localPending.filter((element) => !serverIds.has(element.id));
-      return {
-        boards: {
-          ...state.boards,
-          [sceneId]: { elements: [...serverElements, ...pending], loaded: true },
-        },
-      };
-    });
+    set((state) => ({
+      boards: {
+        ...state.boards,
+        [sceneId]: { elements: replayServerBoard(sceneId, serverElements), loaded: true },
+      },
+    }));
   },
 }));
 
@@ -164,6 +214,7 @@ async function loadFromServer(stageId: string, sceneId: string): Promise<void> {
         : [];
     useBlackboardStore.getState().loadBoard(sceneId, elements);
   } catch (error) {
+    // Not loaded: the pending log stays intact and the next op retries.
     console.warn('[blackboard] load failed', error);
   }
 }
@@ -176,3 +227,14 @@ export async function fetchBlackboard(sceneId: string): Promise<void> {
   if (!stageId) return;
   await loadFromServer(stageId, sceneId);
 }
+
+// Cross-classroom isolation: another stage (different class/owner) in the
+// same tab must not keep boards or pending writes from the previous one.
+let lastStageId = useStageStore.getState().stage?.id;
+useStageStore.subscribe((stageState) => {
+  const stageId = stageState.stage?.id;
+  if (stageId === lastStageId) return;
+  lastStageId = stageId;
+  pendingOps.clear();
+  useBlackboardStore.setState({ boards: {}, dismissedThisTurn: false });
+});

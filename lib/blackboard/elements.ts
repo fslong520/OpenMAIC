@@ -78,15 +78,6 @@ function normalizeColor(value: unknown, fallback: string): string {
   return typeof value === 'string' && HEX_COLOR_RE.test(value) ? value : fallback;
 }
 
-/**
- * Markup-shaped content is refused at every entry (tool params and the API),
- * and the renderer draws text as text nodes, so stored content is plain text
- * by construction — there is no trusted HTML path into the board.
- */
-function looksLikeMarkup(value: string): boolean {
-  return /<[a-zA-Z/!?]/.test(value);
-}
-
 const TEXT_LIMIT = 10_000;
 const LATEX_LIMIT = 10_000;
 const CODE_LIMIT = 30_000;
@@ -124,8 +115,8 @@ export function validateBlackboardParams(
         return 'bb_write_text: content must be a non-empty string.';
       if (p.content.length > TEXT_LIMIT)
         return `bb_write_text: content must be at most ${TEXT_LIMIT} characters.`;
-      if (looksLikeMarkup(p.content))
-        return 'bb_write_text: content must be plain text; remove HTML/markup.';
+      // No markup filter here on purpose: the renderer draws content as text
+      // nodes, so "x<y" is legitimate teaching text and nothing can execute.
       break;
     }
     case 'bb_write_latex': {
@@ -177,8 +168,12 @@ export function validateBlackboardParams(
         return 'bb_write_code: code must be a non-empty string.';
       if (p.code.length > CODE_LIMIT)
         return `bb_write_code: code must be at most ${CODE_LIMIT} characters.`;
-      if (typeof p.language !== 'string' || p.language.trim().length === 0)
-        return 'bb_write_code: language must be a non-empty string.';
+      if (typeof p.language !== 'string' || !/^[A-Za-z0-9_+#.-]{1,32}$/.test(p.language))
+        return 'bb_write_code: language must match [A-Za-z0-9_+#.-] (1-32 chars).';
+      const codeLines = p.code.split('\n');
+      if (codeLines.length > 500) return 'bb_write_code: code must be at most 500 lines.';
+      if (codeLines.some((line) => line.length > 1000))
+        return 'bb_write_code: each line must be at most 1000 characters.';
       if (!finite(p.x) || !finite(p.y)) return 'bb_write_code: x and y must be finite numbers.';
       if (p.width !== undefined && (!finite(p.width) || p.width <= 0))
         return 'bb_write_code: width must be a positive number.';
@@ -524,7 +519,6 @@ export function validateStoredBlackboardElement(value: unknown): string | null {
     if (shapeError) return shapeError;
     if (typeof el.content !== 'string' || el.content.length === 0 || el.content.length > TEXT_LIMIT)
       return 'invalid text content';
-    if (looksLikeMarkup(el.content)) return 'text content must be plain text';
     if (!isPlainString(el.defaultFontName, 64)) return 'invalid font';
     if (typeof el.defaultColor !== 'string' || !HEX_COLOR_RE.test(el.defaultColor))
       return 'invalid color';

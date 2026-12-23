@@ -62,35 +62,49 @@ describe('validateBlackboardParams', () => {
 });
 
 describe('buildBlackboardElement', () => {
-  it('stores text as plain text (no HTML wrapper) and rejects markup at params level', () => {
-    // Markup never reaches the builder: params validation refuses it first.
-    expect(
-      validateBlackboardParams('bb_write_text', {
-        content: '<script>alert(1)</script>',
-        x: 0,
-        y: 0,
-      }),
-    ).toMatch(/plain text/);
-    expect(
-      validateBlackboardParams('bb_write_text', {
-        content: '<img src=x onerror=alert(1)>',
-        x: 0,
-        y: 0,
-      }),
-    ).toMatch(/plain text/);
+  it('stores text as plain text and accepts comparison operators as teaching text', () => {
+    // No markup filter: the renderer draws text nodes, so inequalities like
+    // "x<y" must not be rejected; execution safety comes from rendering.
+    for (const content of ['x<y', 'A<B', '5<10 and 10>5', 'a < b & c > d']) {
+      expect(
+        validateBlackboardParams('bb_write_text', { content, x: 0, y: 0 }),
+        content,
+      ).toBeNull();
+    }
 
-    const built = buildBlackboardElement(
-      'bb_write_text',
-      { content: 'a < b & c > d', x: 10, y: 20 },
-      'bb-1',
-    );
+    const built = buildBlackboardElement('bb_write_text', { content: 'x<y', x: 10, y: 20 }, 'bb-1');
     expect(built.ok).toBe(true);
     if (!built.ok) return;
     expect(built.element.type).toBe('text');
     const content = (built.element as { content: string }).content;
     // Stored value is the literal text; the renderer draws it as text nodes.
-    expect(content).toBe('a < b & c > d');
+    expect(content).toBe('x<y');
     expect(content).not.toContain('<p');
+  });
+
+  it('rejects code beyond the server limits at params level', () => {
+    expect(
+      validateBlackboardParams('bb_write_code', { language: 'py thon', code: 'x', x: 0, y: 0 }),
+    ).toMatch(/language must match/);
+    expect(
+      validateBlackboardParams('bb_write_code', {
+        language: 'python',
+        code: Array.from({ length: 501 }, (_, i) => `l${i}`).join('\n'),
+        x: 0,
+        y: 0,
+      }),
+    ).toMatch(/500 lines/);
+    expect(
+      validateBlackboardParams('bb_write_code', {
+        language: 'python',
+        code: 'x'.repeat(1001),
+        x: 0,
+        y: 0,
+      }),
+    ).toMatch(/1000 characters/);
+    expect(
+      validateBlackboardParams('bb_write_code', { language: 'python', code: 'ok', x: 0, y: 0 }),
+    ).toBeNull();
   });
 
   it('clamps positions into the 1000x563 board', () => {
@@ -165,7 +179,10 @@ describe('buildBlackboardElement', () => {
 describe('validateStoredBlackboardElement (API gate)', () => {
   const base = { id: 'bb-1', left: 10, top: 10, width: 200, height: 80, rotate: 0 };
 
-  it('rejects markup-shaped and field-smuggled text', () => {
+  it('accepts markup as inert plain text but rejects field smuggling', () => {
+    // Content is drawn as text nodes, so angle brackets are inert; the
+    // execution risk is field smuggling, which the exact field-set whitelist
+    // blocks.
     expect(
       validateStoredBlackboardElement({
         ...base,
@@ -174,16 +191,7 @@ describe('validateStoredBlackboardElement (API gate)', () => {
         defaultFontName: 'Arial',
         defaultColor: '#333333',
       }),
-    ).toMatch(/plain text/);
-    expect(
-      validateStoredBlackboardElement({
-        ...base,
-        type: 'text',
-        content: '<script>alert(1)</script>',
-        defaultFontName: 'Arial',
-        defaultColor: '#333333',
-      }),
-    ).toMatch(/plain text/);
+    ).toBeNull();
     // Smuggled HTML via an unknown field is rejected by the whitelist.
     expect(
       validateStoredBlackboardElement({

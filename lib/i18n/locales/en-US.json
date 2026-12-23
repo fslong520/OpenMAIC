@@ -3895,6 +3895,6 @@
     "title": "Blackboard",
     "open": "Blackboard",
     "empty": "No notes on this page yet.",
-    "persistConflict": "Blackboard sync conflict: the board was refreshed to match the server."
+    "persistConflict": "Blackboard sync conflict: your unsaved write was discarded and the board reloaded from the server."
   }
 }

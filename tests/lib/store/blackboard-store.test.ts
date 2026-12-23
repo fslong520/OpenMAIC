@@ -171,7 +171,7 @@ describe('blackboard store', () => {
     expect(elements.map((element) => element.id)).toEqual(['srv-1', 'p1']);
   });
 
-  it('refetches the server board and stays visible after a 409 conflict', async () => {
+  it('discards the rejected write and refetches after a 409 conflict', async () => {
     const serverElement = { id: 'srv-9', type: 'text', left: 0, top: 0, width: 10, height: 10 };
     let postCount = 0;
     fetchMock.mockImplementation((url: string, init?: { method?: string }) => {
@@ -200,13 +200,78 @@ describe('blackboard store', () => {
     });
     await __blackboardPersistBarrier();
 
-    // Sequence: history GET, POST -> 409, refetch GET (server truth merged
-    // with the local pending write). The conflict never fails silently.
+    // Sequence: history GET, POST -> 409, refetch GET. The rejected write is
+    // discarded (not resurrected), and the conflict is user-visible.
     const methods = fetchMock.mock.calls.map((call) => call[1]?.method ?? 'GET');
     expect(methods).toEqual(['GET', 'POST', 'GET']);
     const board = useBlackboardStore.getState().boards['scene-1'];
     expect(board.loaded).toBe(true);
-    expect(board.elements.map((element) => element.id)).toEqual(['srv-9', 'c1']);
+    expect(board.elements.map((element) => element.id)).toEqual(['srv-9']);
+  });
+
+  it('does not resurrect the old board when the first action after refresh is clear', () => {
+    // Stateful fake server: holds history, honours POST append/clear.
+    let server: { id: string }[] = [{ id: 'old-1' } as never];
+    fetchMock.mockImplementation((url: string, init?: { method?: string; body?: string }) => {
+      if (init && init.method === 'POST') {
+        const body = JSON.parse(init.body ?? '{}');
+        if (body.op === 'clear') server = [];
+        else if (body.op === 'append') server = [...server, body.element];
+        return Promise.resolve({ ok: true, json: async () => ({ persisted: true }) });
+      }
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({ elements: [...server], lastSeq: 3, persisted: true }),
+      });
+    });
+
+    useBlackboardStore.getState().applyAction('scene-1', 'bb_clear', {});
+    useBlackboardStore.getState().applyAction('scene-1', 'bb_write_text', {
+      content: 'after clear',
+      x: 10,
+      y: 10,
+      elementId: 'new-1',
+    });
+    return __blackboardPersistBarrier().then(() => {
+      const board = useBlackboardStore.getState().boards['scene-1'];
+      // Clear tombstone replayed over history: old board stays gone.
+      expect(board.elements.map((element) => element.id)).toEqual(['new-1']);
+      expect(server.map((element) => element.id)).toEqual(['new-1']);
+      expect(board.loaded).toBe(true);
+    });
+  });
+
+  it('drops all boards and pending ops when the stage changes', () => {
+    useBlackboardStore.getState().applyAction('scene-1', 'bb_write_text', {
+      content: 'class A',
+      x: 10,
+      y: 10,
+      elementId: 'a-1',
+    });
+    expect(Object.keys(useBlackboardStore.getState().boards)).toContain('scene-1');
+    useStageStore.setState({ stage: { id: 'stage-2' } as never });
+    expect(useBlackboardStore.getState().boards).toEqual({});
+    // Restore for the shared afterEach barrier.
+    useStageStore.setState({ stage: { id: 'stage-1' } as never });
+  });
+
+  it('keeps the optimistic board when the history GET fails', async () => {
+    fetchMock.mockImplementation((url: string, init?: { method?: string }) => {
+      if (init && init.method === 'POST') {
+        return Promise.resolve({ ok: true, json: async () => ({ persisted: true }) });
+      }
+      return Promise.reject(new Error('network down'));
+    });
+    useBlackboardStore.getState().applyAction('scene-1', 'bb_write_text', {
+      content: 'local only',
+      x: 10,
+      y: 10,
+      elementId: 'l1',
+    });
+    await __blackboardPersistBarrier();
+    const board = useBlackboardStore.getState().boards['scene-1'];
+    expect(board.loaded).toBe(false);
+    expect(board.elements.map((element) => element.id)).toEqual(['l1']);
   });
 
   it('loadBoard seeds a scene from the server', () => {
