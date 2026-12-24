@@ -9,6 +9,7 @@
  */
 
 import type { CodeLine, PPTElement } from '@openmaic/dsl';
+import { validateSvgDocument } from '@/lib/blackboard/svg';
 
 export const BLACKBOARD_ACTIONS = [
   'bb_write_text',
@@ -17,6 +18,7 @@ export const BLACKBOARD_ACTIONS = [
   'bb_write_line',
   'bb_write_table',
   'bb_write_code',
+  'bb_write_svg',
   'bb_clear',
 ] as const;
 
@@ -36,8 +38,25 @@ const SHAPE_PATHS: Record<'rectangle' | 'circle' | 'triangle', string> = {
   triangle: 'M 500 0 L 1000 1000 L 0 1000 Z',
 };
 
+/**
+ * Whole-board animated SVG element (`bb_write_svg`). Fixed to the full
+ * 1000 x 563 canvas at the origin; rendered as an `<img>` data URL.
+ */
+export interface BlackboardSvgElement {
+  id: string;
+  type: 'svg';
+  svg: string;
+  left: 0;
+  top: 0;
+  width: typeof BLACKBOARD_WIDTH;
+  height: typeof BLACKBOARD_HEIGHT;
+}
+
+/** Every element the blackboard store may hold. */
+export type BlackboardElement = PPTElement | BlackboardSvgElement;
+
 export type BlackboardBuildResult =
-  | { ok: true; element: PPTElement }
+  | { ok: true; element: BlackboardElement }
   | { ok: false; reason: string };
 
 type UnknownRecord = Record<string, unknown>;
@@ -110,6 +129,11 @@ export function validateBlackboardParams(
   if (action === 'bb_clear') return null;
 
   switch (action) {
+    case 'bb_write_svg': {
+      const svgError = validateSvgDocument(p.svg);
+      if (svgError) return `bb_write_svg: ${svgError}`;
+      break;
+    }
     case 'bb_write_text': {
       if (typeof p.content !== 'string' || p.content.trim().length === 0)
         return 'bb_write_text: content must be a non-empty string.';
@@ -206,7 +230,25 @@ export function buildBlackboardElement(
   const invalid = validateBlackboardParams(action, params);
   if (invalid) return { ok: false, reason: invalid };
   if (action === 'bb_clear') return { ok: false, reason: 'bb_clear builds no element.' };
+
   const p = asRecord(params)!;
+
+  if (action === 'bb_write_svg') {
+    const svgError = validateSvgDocument(p.svg);
+    if (svgError) return { ok: false, reason: `bb_write_svg: ${svgError}` };
+    return {
+      ok: true,
+      element: {
+        id: elementId,
+        type: 'svg',
+        svg: (p.svg as string).trim(),
+        left: 0,
+        top: 0,
+        width: BLACKBOARD_WIDTH,
+        height: BLACKBOARD_HEIGHT,
+      },
+    };
+  }
 
   if (action === 'bb_write_text') {
     const geometry = box(p, { width: 400, height: 100 });
@@ -465,6 +507,7 @@ const ALLOWED_TABLE_KEYS = new Set([
   'data',
   'outline',
 ]);
+const ALLOWED_SVG_KEYS = new Set(['id', 'type', 'svg', 'left', 'top', 'width', 'height']);
 const ALLOWED_CODE_KEYS = new Set([
   'id',
   'type',
@@ -493,13 +536,15 @@ export function validateStoredBlackboardElement(value: unknown): string | null {
   const type = el.type;
   if (
     typeof type !== 'string' ||
-    !['text', 'latex', 'shape', 'line', 'table', 'code'].includes(type)
+    !['text', 'latex', 'shape', 'line', 'table', 'code', 'svg'].includes(type)
   ) {
     return 'unknown element type';
   }
   if ('autoHeight' in el || 'textOverflow' in el) return 'element sizing is out of contract';
   if (typeof el.id !== 'string' || !ELEMENT_ID_RE.test(el.id)) return 'invalid element id';
   if (el.rotate !== undefined && !isFiniteNumber(el.rotate)) return 'invalid rotate';
+
+  if (type === 'svg') return checkStoredSvgElement(el);
 
   if (type === 'text') {
     const shapeError = checkShape(
@@ -712,5 +757,25 @@ export function validateStoredBlackboardElement(value: unknown): string | null {
       return 'invalid code line';
     }
   }
+  return null;
+}
+
+/** `svg` elements: exact field set plus the full document re-validation. */
+function checkStoredSvgElement(el: JsonObject): string | null {
+  const shapeError = checkShape(
+    el,
+    ['id', 'type', 'svg', 'left', 'top', 'width', 'height'],
+    ALLOWED_SVG_KEYS,
+  );
+  if (shapeError) return shapeError;
+  const svgError = validateSvgDocument(el.svg);
+  if (svgError) return svgError;
+  const boxError = checkBox(el);
+  if (boxError) return boxError;
+  // The svg element is pinned to the full board at the origin; anything
+  // else would move the <img> box away from the SVG viewBox.
+  if (el.left !== 0 || el.top !== 0) return 'svg element must sit at 0,0';
+  if (el.width !== BLACKBOARD_WIDTH || el.height !== BLACKBOARD_HEIGHT)
+    return `svg element must be ${BLACKBOARD_WIDTH}x${BLACKBOARD_HEIGHT}`;
   return null;
 }

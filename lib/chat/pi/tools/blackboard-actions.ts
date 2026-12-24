@@ -113,6 +113,13 @@ const BbWriteCodeParams = Type.Object(
 
 const BbClearParams = Type.Object({}, { additionalProperties: false });
 
+const BbWriteSvgParams = Type.Object(
+  {
+    svg: Type.String(),
+  },
+  { additionalProperties: false },
+);
+
 const BLACKBOARD_TOOL_SCHEMAS = {
   bb_write_text: BbWriteTextParams,
   bb_write_latex: BbWriteLatexParams,
@@ -120,6 +127,7 @@ const BLACKBOARD_TOOL_SCHEMAS = {
   bb_write_line: BbWriteLineParams,
   bb_write_table: BbWriteTableParams,
   bb_write_code: BbWriteCodeParams,
+  bb_write_svg: BbWriteSvgParams,
   bb_clear: BbClearParams,
 } as const;
 
@@ -128,7 +136,7 @@ const BLACKBOARD_TOOL_LABELS: Record<BlackboardActionName, { label: string; desc
     bb_write_text: {
       label: 'Blackboard text',
       description:
-        'Write a short plain-text box on the classroom blackboard (per-scene board, 1000x563 coordinates, keep boxes inside x=40..960, y=40..523). No HTML/markup in content. Use for step labels and key points. Parameters: { content: string, x: number, y: number, width?: number, height?: number, color?: string (hex) }',
+        'Write a short plain-text box on the classroom blackboard (per-scene board, 1000x563 coordinates, keep boxes inside x=40..960, y=40..523). No HTML/markup in content. Short labels and key points only — never paragraphs; for a whole step-by-step demo prefer bb_write_svg. Parameters: { content: string, x: number, y: number, width?: number, height?: number, color?: string (hex) }',
     },
     bb_write_latex: {
       label: 'Blackboard LaTeX',
@@ -154,6 +162,11 @@ const BLACKBOARD_TOOL_LABELS: Record<BlackboardActionName, { label: string; desc
       label: 'Blackboard code',
       description:
         'Write a code block on the classroom blackboard (1000x563 coordinates). Parameters: { language: string, code: string (use \\n for newlines), x: number, y: number, width?: number, height?: number, fileName?: string }',
+    },
+    bb_write_svg: {
+      label: 'Blackboard SVG animation',
+      description:
+        'Draw the WHOLE classroom blackboard as one animated SVG demo (transparent background, 1000x563, root viewBox="0 0 1000 563"). Preferred for explanations and step-by-step demos: built-in SMIL/CSS animation reveals the content in 3-5 beats over 6-12 seconds and holds the final state. Call it ONCE after bb_clear for a demo — do not stack raw text/shape elements for the same explanation. No scripts, no event handlers (on*=), no external URLs, no <foreignObject>/<iframe>/<image>, no javascript: — at most ~15000 characters. Parameters: { svg: string }',
     },
     bb_clear: {
       label: 'Clear blackboard',

@@ -208,6 +208,25 @@ describe('chalkboard look and motion', () => {
     expect(codeMarkup).not.toContain('font-size:14px');
   });
 
+  it('renders a whole-board svg element as an <img> data URL, never inline markup', () => {
+    const svg =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 563" width="1000" height="563">' +
+      '<rect x="40" y="40" width="200" height="100" fill="#ffd166"><animate attributeName="opacity" to="1" dur="0.4s" begin="0s" fill="freeze"/></rect>' +
+      '</svg>';
+    const built = buildBlackboardElement('bb_write_svg', { svg }, 'bb-svg-r');
+    expect(built.ok).toBe(true);
+    if (!built.ok) return;
+    const markup = renderToStaticMarkup(
+      createElement(BlackboardElementView, { element: built.element }),
+    );
+    expect(markup).toContain('data-testid="blackboard-svg"');
+    expect(markup).toContain('<img');
+    expect(markup).toContain('data:image/svg+xml;charset=utf-8,');
+    // the raw document never becomes DOM markup — only a URL-encoded src
+    expect(markup).not.toContain('<rect');
+    expect(markup).not.toContain('dangerouslySetInnerHTML');
+  });
+
   it('renders the replay button with its accessible label', () => {
     const markup = renderToStaticMarkup(
       createElement(BlackboardReplayButton, {

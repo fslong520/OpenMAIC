@@ -441,12 +441,17 @@ export function buildBlackboardGuidelines(availableActions: readonly string[]): 
   return [
     '',
     '# Classroom Blackboard (bb_* tools)',
-    '- The blackboard is a separate per-scene board, not the slide. Coordinates are 1000 x 563; keep element boxes inside x=40..960 and y=40..523 and leave at least 24px between elements.',
+    '- The blackboard is a separate per-scene board, not the slide. Coordinates are 1000 x 563; keep content inside x=40..960 and y=40..523.',
     '- You MUST use the blackboard for mechanism, cause/effect, derivation, multi-step, process, and comparison explanations. Text-only is not enough for these.',
-    '- When the learner says they did not understand (e.g. 没听懂, 不明白, 听不懂, 再讲一遍), you MUST re-explain the CURRENT page on the blackboard: break the page into key points and write them step by step with bb_write_* tools. Do not merely repeat your previous text answer.',
+    '- When the learner says they did not understand (e.g. 没听懂, 不明白, 听不懂, 再讲一遍), you MUST re-explain the CURRENT page on the blackboard: first bb_clear the old board if it has content, then call bb_write_svg EXACTLY ONCE for the whole animated demo. Do not stack bb_write_text/shape/line/table/code for a demo.',
+    "- Before drawing, decide ONE key point: the single spot where the learner is stuck on THIS page, using this page's own example. Do not redraw the whole page and do not repeat your previous text answer.",
+    "- Structure the demo as 3-5 beats that appear in order: (1) the concrete model first — draw this page's example (e.g. a bar split into 4 equal parts, a pizza, a number line, flow blocks); (2) circle/highlight exactly the part asked about; (3) connect it to its meaning with arrows/brackets; (4) give the symbol/formula; (5) one conclusion line at the bottom. Each beat animates in; the final state must stay readable for a long time.",
+    '- Animate with SMIL only (animate/animateTransform/animateMotion/set) or an inline <style> keyframes block: stagger begin/animation-delay (e.g. 0/2/4/6/8s) and use opacity fades, stroke-dashoffset draw-ons, translate/scale, and color emphasis (emphasis yellow #ffd166, secondary #7fd4f0, error #ff8a8a, chalk #f5f2e8, muted #a9c3b6). Total 6-12s, fill="freeze"/forwards, no loops (a subtle pulse highlight is OK). No JS, no event handlers, no external URLs; at most ~15000 characters.',
+    '- Canvas: root <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 563" width="1000" height="563" font-family="KaiTi, STKaiti, \'Noto Serif SC\', \'Noto Serif CJK SC\', serif">; transparent background; safe margins 40..960 / 40..523. Title 36-42px, labels 24-30px, formulas 42-64px; short text (max ~16 Chinese characters per line), at most ~8 text lines board-wide; the main model big (~150-450px); labels sit next to what they point at and arrows carry a short label. No paragraphs or bullet lists inside the SVG.',
+    '- Speak 4-6 short sentences matched to the beats (say what to look at first, then the conclusion). Do not read labels or tool names aloud, do not announce "look at the board" and then stay silent, and do not repeat your previous answer.',
+    '- Example (fractions page): a bar split into 4 equal parts -> highlight 1 part -> bracket "denominator 4 = total parts, numerator 1 = taken parts" -> 1/4 -> one conclusion sentence.',
     '- For simple facts, short definitions, or one-sentence answers, reply in text without drawing.',
-    '- Write progressively: several small bb_write_* calls in the order you explain, each paired with short speech, so the board builds up step by step. Use bb_clear only when starting an unrelated topic on this scene.',
-    '- In a Q&A turn draw ONLY with the bb_* blackboard tools: the full-screen whiteboard (wb_*) tools are not provided this turn. Write the board step by step with bb_*.',
+    '- bb_write_text is for short labels only (never paragraphs); for a whole step-by-step demo prefer bb_write_svg. In a Q&A turn draw ONLY with the bb_* blackboard tools: the full-screen whiteboard (wb_*) tools are not provided this turn. Use bb_clear only when starting an unrelated topic on this scene.',
     '- If the blackboard tools are unavailable for this turn or there is no current page, fall back to a spoken explanation; never fail the turn because of the blackboard.',
   ].join('\n');
 }

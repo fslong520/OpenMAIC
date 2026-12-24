@@ -198,3 +198,44 @@ describe('blackboard exposure gate (QA session + explainer role only)', () => {
     for (const bb of BLACKBOARD_ACTIONS) expect(names).not.toContain(bb);
   });
 });
+
+describe('bb_write_svg tool', () => {
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 563" width="1000" height="563">' +
+    '<rect x="40" y="40" width="200" height="100" fill="#ffd166"/></svg>';
+
+  it('dispatches a valid svg document with sceneId and elementId', async () => {
+    const events: StatelessEvent[] = [];
+    const send = async (event: StatelessEvent) => {
+      events.push(event);
+    };
+    const tools = await buildTools({ enableWhiteboardTools: true, send });
+    const tool = tools.find((t) => t.name === 'bb_write_svg');
+    expect(tool).toBeTruthy();
+
+    const result = await tool!.execute('call-svg-1', { svg });
+    expect(result).not.toMatchObject({ isError: true });
+    const actions = events.filter(
+      (event): event is Extract<StatelessEvent, { type: 'action' }> => event.type === 'action',
+    );
+    expect(actions).toHaveLength(1);
+    expect(actions[0].data.actionName).toBe('bb_write_svg');
+    expect(actions[0].data.params).toMatchObject({ sceneId: 'scene-1', svg });
+    expect(actions[0].data.params.elementId).toBeTruthy();
+  });
+
+  it('skips a scripted svg without dispatching', async () => {
+    const events: StatelessEvent[] = [];
+    const send = async (event: StatelessEvent) => {
+      events.push(event);
+    };
+    const tools = await buildTools({ enableWhiteboardTools: true, send });
+    const tool = tools.find((t) => t.name === 'bb_write_svg')!;
+    const result = await tool.execute('call-svg-2', {
+      svg: '<svg><script>alert(1)</script></svg>',
+    });
+    expect(result).toMatchObject({ isError: true });
+    expect(result.content[0]).toMatchObject({ text: expect.stringContaining('bb_write_svg') });
+    expect(events).toHaveLength(0);
+  });
+});

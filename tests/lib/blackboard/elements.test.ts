@@ -7,6 +7,13 @@ import {
   BLACKBOARD_WIDTH,
 } from '@/lib/blackboard/elements';
 
+const VALID_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 563" width="1000" height="563">' +
+  '<rect x="40" y="40" width="200" height="100" fill="#ffd166" opacity="0">' +
+  '<animate attributeName="opacity" to="1" dur="0.4s" begin="0s" fill="freeze"/></rect>' +
+  '<text x="60" y="100" font-size="36">1/4</text></svg>';
+const scriptSvg = VALID_SVG.replace('</text>', '</text><script>x</script>');
+
 describe('validateBlackboardParams', () => {
   it('rejects empty text content and non-finite coordinates', () => {
     expect(validateBlackboardParams('bb_write_text', { content: '   ', x: 0, y: 0 })).toMatch(
@@ -262,6 +269,7 @@ describe('validateStoredBlackboardElement (API gate)', () => {
       ['bb_write_line', { startX: 50, startY: 100, endX: 300, endY: 100, arrowEnd: true }],
       ['bb_write_table', { x: 60, y: 300, width: 400, height: 120, data: [['h'], ['v']] }],
       ['bb_write_code', { language: 'python', code: 'print(1)', x: 500, y: 60 }],
+      ['bb_write_svg', { svg: VALID_SVG }],
     ];
     for (const [action, params] of cases) {
       const built = buildBlackboardElement(action, params, 'bb-rt');
@@ -272,5 +280,41 @@ describe('validateStoredBlackboardElement (API gate)', () => {
         `${action} should pass the API gate`,
       ).toBeNull();
     }
+  });
+});
+
+describe('bb_write_svg (whole-board animation)', () => {
+  it('validates params and builds the fixed full-board element', () => {
+    expect(validateBlackboardParams('bb_write_svg', { svg: VALID_SVG })).toBeNull();
+    expect(validateBlackboardParams('bb_write_svg', {})).toMatch(/must be a string/);
+    expect(validateBlackboardParams('bb_write_svg', { svg: scriptSvg })).toMatch(/script/);
+
+    const built = buildBlackboardElement('bb_write_svg', { svg: VALID_SVG }, 'bb-svg-1');
+    expect(built.ok).toBe(true);
+    if (!built.ok) return;
+    expect(built.element).toMatchObject({
+      type: 'svg',
+      left: 0,
+      top: 0,
+      width: 1000,
+      height: 563,
+    });
+    expect(validateStoredBlackboardElement(built.element)).toBeNull();
+  });
+
+  it('rejects stored svg elements with scripts, extra fields or wrong geometry', () => {
+    const base = {
+      id: 'bb-s',
+      type: 'svg',
+      svg: VALID_SVG,
+      left: 0,
+      top: 0,
+      width: 1000,
+      height: 563,
+    };
+    expect(validateStoredBlackboardElement({ ...base, svg: scriptSvg })).toMatch(/script/);
+    expect(validateStoredBlackboardElement({ ...base, onclick: 'x' })).not.toBeNull();
+    expect(validateStoredBlackboardElement({ ...base, left: 10 })).not.toBeNull();
+    expect(validateStoredBlackboardElement({ ...base, width: 500 })).not.toBeNull();
   });
 });

@@ -194,6 +194,40 @@ describe('POST /api/classroom/blackboard', () => {
     expect(await response.json()).toMatchObject({ persisted: true, lastSeq: 2 });
   });
 
+  it('persists a whole-board svg element and rejects a scripted one', async () => {
+    identity.resolveRequestOwner.mockResolvedValue(ownerOk('owner-B'));
+    const service = fakeService();
+    persistence.createClassroomBlackboardService.mockResolvedValue(service);
+    const { POST } = await loadRoute();
+
+    const validSvg = {
+      id: 'bb-s1',
+      type: 'svg',
+      svg:
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 563" width="1000" height="563">' +
+        '<rect x="40" y="40" width="200" height="100" fill="#ffd166"/></svg>',
+      left: 0,
+      top: 0,
+      width: 1000,
+      height: 563,
+    };
+    const ok = await POST(
+      postRequest({ stageId: 's1', sceneId: 'c1', op: 'append', element: validSvg }),
+    );
+    expect(ok.status).toBe(200);
+
+    const scripted = await POST(
+      postRequest({
+        stageId: 's1',
+        sceneId: 'c1',
+        op: 'append',
+        element: { ...validSvg, id: 'bb-s2', svg: '<svg><script>alert(1)</script></svg>' },
+      }),
+    );
+    expect(scripted.status).toBe(400);
+    expect(service.append).toHaveBeenCalledTimes(1);
+  });
+
   it('returns 409 when the op log keeps conflicting', async () => {
     identity.resolveRequestOwner.mockResolvedValue(ownerOk('owner-A'));
     const service = fakeService({

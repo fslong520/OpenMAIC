@@ -18,6 +18,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { RotateCcw, X } from 'lucide-react';
 import katex from 'katex';
 import type { PPTElement } from '@openmaic/dsl';
+import type { BlackboardElement } from '@/lib/blackboard/elements';
+import { svgDataUrl } from '@/lib/blackboard/svg';
 import { safeKatexOptions } from '@openmaic/dsl';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { useBlackboardStore, fetchBlackboard, selectSceneElements } from '@/lib/store/blackboard';
@@ -40,7 +42,7 @@ import {
 } from '@/lib/blackboard/chalk';
 import './blackboard.css';
 
-const EMPTY_ELEMENTS: PPTElement[] = [];
+const EMPTY_ELEMENTS: BlackboardElement[] = [];
 
 function LatexHtml({ latex }: { readonly latex: string }) {
   const html = useMemo(() => {
@@ -128,7 +130,7 @@ export function BlackboardElementView({
   element,
   animDelay,
 }: {
-  readonly element: PPTElement;
+  readonly element: BlackboardElement;
   /** Seconds to wait before this element's entry animation; undefined = static. */
   readonly animDelay?: number;
 }) {
@@ -140,6 +142,29 @@ export function BlackboardElementView({
     height: 'height' in element ? element.height : undefined,
     transform: 'rotate' in element && element.rotate ? `rotate(${element.rotate}deg)` : undefined,
   };
+
+  if (element.type === 'svg') {
+    // Whole-board animation: rendered through an <img> data URL only —
+    // there is no innerHTML path, so stored markup can never execute.
+    // The replay button remounts by key, which restarts the SMIL/CSS
+    // animation; the entrance animation delay does not apply to <img>.
+    return (
+      <img
+        src={svgDataUrl(element.svg)}
+        alt=""
+        aria-hidden
+        draggable={false}
+        data-testid="blackboard-svg"
+        style={{
+          ...box,
+          width: '100%',
+          height: '100%',
+          objectFit: 'contain',
+          pointerEvents: 'none',
+        }}
+      />
+    );
+  }
 
   if (element.type === 'text') {
     // Plain-text rendering: the content is drawn as text nodes, never HTML,

@@ -28,13 +28,16 @@
 
 import { create } from 'zustand';
 import { toast } from 'sonner';
-import type { PPTElement } from '@openmaic/dsl';
-import { buildBlackboardElement, isBlackboardAction } from '@/lib/blackboard/elements';
+import {
+  buildBlackboardElement,
+  isBlackboardAction,
+  type BlackboardElement,
+} from '@/lib/blackboard/elements';
 import { getClientTranslation } from '@/lib/i18n';
 import { useStageStore } from '@/lib/store/stage';
 
 export interface BlackboardScene {
-  elements: PPTElement[];
+  elements: BlackboardElement[];
   /** True only after a successful server read merged history into the board. */
   loaded: boolean;
 }
@@ -48,10 +51,10 @@ export interface BlackboardStoreState {
   setOpen: (open: boolean) => void;
   /** Called when the learner sends a new message: re-arm the auto-show. */
   beginTurn: () => void;
-  loadBoard: (sceneId: string, serverElements: PPTElement[]) => void;
+  loadBoard: (sceneId: string, serverElements: BlackboardElement[]) => void;
 }
 
-type PersistOp = { kind: 'append'; element: PPTElement } | { kind: 'clear' };
+type PersistOp = { kind: 'append'; element: BlackboardElement } | { kind: 'clear' };
 
 // Ordered log of not-yet-confirmed writes per scene. Clear is a tombstone:
 // replaying the log over server elements must wipe, not merge, at that point.
@@ -73,7 +76,10 @@ function pushPendingOp(sceneId: string, op: PersistOp): void {
 }
 
 /** Server history replayed through the pending log: clear wipes, appends re-add. */
-function replayServerBoard(sceneId: string, serverElements: PPTElement[]): PPTElement[] {
+function replayServerBoard(
+  sceneId: string,
+  serverElements: BlackboardElement[],
+): BlackboardElement[] {
   let elements = [...serverElements];
   const seen = new Set(elements.map((element) => element.id));
   for (const op of pendingOps.get(sceneId) ?? []) {
@@ -219,7 +225,7 @@ export const useBlackboardStore = create<BlackboardStoreState>((set) => ({
     const op: PersistOp =
       actionName === 'bb_clear'
         ? { kind: 'clear' }
-        : { kind: 'append', element: built.element as PPTElement };
+        : { kind: 'append', element: built.element as BlackboardElement };
 
     set((state) => {
       const board = state.boards[sceneId] ?? { elements: [], loaded: false };
@@ -284,7 +290,7 @@ async function loadFromServer(stageId: string, sceneId: string): Promise<void> {
     if (readSeq.get(sceneId) !== seq) return; // stale: a newer read or a dropped op won
     const elements =
       data && typeof data === 'object' && Array.isArray((data as { elements?: unknown }).elements)
-        ? (data as { elements: PPTElement[] }).elements
+        ? (data as { elements: BlackboardElement[] }).elements
         : [];
     useBlackboardStore.getState().loadBoard(sceneId, elements);
   } catch (error) {
@@ -311,7 +317,7 @@ export async function fetchBlackboard(sceneId: string): Promise<void> {
 export function selectSceneElements(
   state: BlackboardStoreState,
   sceneId: string | null | undefined,
-): PPTElement[] | undefined {
+): BlackboardElement[] | undefined {
   return sceneId ? state.boards[sceneId]?.elements : undefined;
 }
 
