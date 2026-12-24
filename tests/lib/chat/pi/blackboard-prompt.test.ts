@@ -81,12 +81,13 @@ describe('legacy child prompt blackboard rules', () => {
     expect(prompt).toContain('never give different single parts increasing numerators');
     // no tool-call syntax in visible output
     expect(prompt).toContain('tool-call syntax');
-    // layout rules: no repeated facts, one bottom line, y<=500, <=7 lines, self-check
-    expect(prompt).toContain('every fact appears exactly ONCE');
-    expect(prompt).toContain('exactly ONE bottom summary line');
-    expect(prompt).toContain('y<=500');
-    expect(prompt).toContain('At most 7 text lines');
-    expect(prompt).toContain('self-check');
+    // zoning layout rules: graphic-only left, text-only right, one bottom line
+    expect(prompt).toContain('the left zone x=40..560 holds ONLY the main graphic');
+    expect(prompt).toContain('the right zone x=580..960 holds ALL labels and beat text');
+    expect(prompt).toContain('exactly ONE summary line');
+    expect(prompt).toContain('At most ONE title');
+    expect(prompt).toContain('Total text <=6 lines');
+    expect(prompt).toContain('no text may cross the main graphic bbox');
     // hard trigger + invalid-text + retry rules
     expect(prompt).toContain('A text-only reply is INVALID');
     expect(prompt).toContain('Call the tool BEFORE speaking');
@@ -136,7 +137,8 @@ describe('director prompt demo routing', () => {
     expect(prompt).toContain('never call a student agent');
     expect(prompt).toContain('bb_write_svg exactly once');
     expect(prompt).toContain('a text-only reply is not acceptable');
-    expect(prompt).toContain('at most once');
+    // the restate-once rule was removed (it caused duplicate deliveries)
+    expect(prompt).not.toContain('restate the same requirement');
   });
 
   it('injects no bb mandate outside QA, with the whiteboard off, or without an explainer', async () => {
