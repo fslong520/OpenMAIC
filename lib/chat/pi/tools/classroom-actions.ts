@@ -832,6 +832,7 @@ export function buildChildActionTools(opts: {
         agent: opts.agent,
         messageId: opts.messageId,
         send: opts.send,
+        onActionDone: () => opts.onActionDone(),
         ...(opts.abortSignal ? { abortSignal: opts.abortSignal } : {}),
       }),
     );

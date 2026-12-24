@@ -39,7 +39,13 @@ export interface AgentTurnSummary {
   whiteboardActions: WhiteboardActionRecord[];
   actionWarnings?: Array<{
     actionName?: string;
-    reason: 'unknown_action' | 'invalid_params' | 'raw_structured_fallback';
+    reason:
+      | 'unknown_action'
+      | 'invalid_params'
+      | 'raw_structured_fallback'
+      | 'raw_tool_call_incomplete'
+      | 'raw_tool_call_unsupported'
+      | 'raw_tool_call_invalid';
     message: string;
   }>;
 }

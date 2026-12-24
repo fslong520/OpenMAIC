@@ -181,6 +181,8 @@ export interface BlackboardToolOptions {
   messageId: string;
   send: SendEvent;
   abortSignal?: AbortSignal;
+  /** Legacy child runtime counts dispatched bb_* actions for the Director. */
+  onActionDone?: () => void;
 }
 
 /**
@@ -240,6 +242,7 @@ export function buildBlackboardTools(opts: BlackboardToolOptions): AgentTool[] {
             messageId: opts.messageId,
           },
         });
+        opts.onActionDone?.();
         return {
           content: [{ type: 'text' as const, text: `Action ${name} was sent to the client.` }],
           details: { actionId, actionName: name, sceneId, params: actionParams },

@@ -63,6 +63,7 @@ function makeBody(
     slideElements?: unknown[];
     whiteboardOpen?: boolean;
     whiteboardElements?: unknown[];
+    sessionType?: 'qa' | 'discussion';
   } = {},
 ): StatelessChatRequest {
   const sceneType = opts.sceneType ?? 'slide';
@@ -102,6 +103,7 @@ function makeBody(
       agentIds: [teacher.id],
       agentConfigs: [teacher],
       piEnableWhiteboardTools: true,
+      ...(opts.sessionType ? { sessionType: opts.sessionType } : {}),
     },
     apiKey: '',
   } as unknown as StatelessChatRequest;
@@ -2246,5 +2248,110 @@ describe('Pi call_agent JSON action output', () => {
     })) as { details: Record<string, unknown> };
     expect(onAgentDone).toHaveBeenCalledTimes(1);
     expect(r1.details.skipped).toBeFalsy();
+  });
+});
+
+describe('Pi call_agent raw tool-call fallback', () => {
+  const LT = String.fromCharCode(60);
+  const GT = String.fromCharCode(62);
+  const RAW_OPEN = `${LT}tool_call${GT}`;
+  const RAW_CLOSE = `${LT}/tool_call${GT}`;
+  const RAW_SVG = [
+    `${LT}svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 563" width="1000" height="563"${GT}`,
+    `${LT}rect x="0" y="0" width="10" height="10"${GT}${LT}/rect${GT}`,
+    `${LT}/svg${GT}`,
+  ].join('');
+
+  beforeEach(() => {
+    vi.resetModules();
+    mocks.buildAgent.mockReset();
+    mocks.childPrompts.length = 0;
+  });
+
+  it('recovers raw clear+SVG calls without streaming the raw markers', async () => {
+    const chunks = [
+      `${RAW_OPEN}${LT}function=bb_clear${GT}`,
+      `${LT}/function${GT}${RAW_CLOSE}${RAW_OPEN}${LT}function=bb_write_svg${GT}${LT}parameter=svg${GT}`,
+      RAW_SVG,
+      `${LT}/function${GT}${RAW_CLOSE}`,
+    ];
+    mockChildWithChunks(chunks);
+
+    const { buildCallAgentTool } = await import('@/lib/chat/pi/tools/call-agent');
+    const events: StatelessEvent[] = [];
+    const onAgentDone = vi.fn();
+    const tool = buildCallAgentTool({
+      ...baseToolOpts(events),
+      body: makeBody({ sessionType: 'qa' }),
+      onAgentDone,
+      agentConfigs: [teacher],
+    });
+
+    const result = (await tool.execute('raw-call-1', {
+      agentId: teacher.id,
+      instruction: '用 SVG 动画重新讲一遍。',
+    })) as { details: Record<string, unknown> };
+
+    const actions = events.filter(
+      (event): event is Extract<StatelessEvent, { type: 'action' }> => event.type === 'action',
+    );
+    const visibleText = events
+      .filter(
+        (event): event is Extract<StatelessEvent, { type: 'text_delta' }> =>
+          event.type === 'text_delta',
+      )
+      .map((event) => event.data.content)
+      .join('');
+
+    expect(actions.map((event) => event.data.actionName)).toEqual(['bb_clear', 'bb_write_svg']);
+    expect(visibleText).toBe('');
+    expect(JSON.stringify(events)).not.toContain(`${LT}tool_call`);
+    expect(actions[0].data.params).toMatchObject({ sceneId: 'scene-1' });
+    expect(actions[1].data.params).toMatchObject({ sceneId: 'scene-1', svg: RAW_SVG });
+    expect(typeof actions[1].data.params.elementId).toBe('string');
+
+    expect(onAgentDone).toHaveBeenCalledTimes(1);
+    const summary = onAgentDone.mock.calls[0][0] as {
+      actionCount: number;
+      contentPreview: string;
+    };
+    expect(summary.actionCount).toBe(2);
+    expect(summary.contentPreview).toBe('');
+    expect(result.details.text).toBe('');
+  });
+
+  it('drops an incomplete raw block with no action and no visible text', async () => {
+    const raw = `${RAW_OPEN}${LT}function=bb_clear${GT}`;
+    mockChildWithChunks([raw]);
+
+    const { buildCallAgentTool } = await import('@/lib/chat/pi/tools/call-agent');
+    const events: StatelessEvent[] = [];
+    const onAgentDone = vi.fn();
+    const tool = buildCallAgentTool({
+      ...baseToolOpts(events),
+      body: makeBody({ sessionType: 'qa' }),
+      onAgentDone,
+      agentConfigs: [teacher],
+    });
+
+    const result = (await tool.execute('raw-call-2', {
+      agentId: teacher.id,
+      instruction: '用 SVG 动画重新讲一遍。',
+    })) as { details: Record<string, unknown> };
+
+    const actions = events.filter((event) => event.type === 'action');
+    const visibleText = events
+      .filter((event) => event.type === 'text_delta')
+      .map((event) => (event as Extract<StatelessEvent, { type: 'text_delta' }>).data.content)
+      .join('');
+
+    expect(actions).toHaveLength(0);
+    expect(visibleText).toBe('');
+    expect(JSON.stringify(events)).not.toContain(`${LT}tool_call`);
+    expect(result.details.actionWarnings).toEqual(
+      expect.arrayContaining([expect.objectContaining({ reason: 'raw_tool_call_incomplete' })]),
+    );
+    const summary = onAgentDone.mock.calls[0][0] as { actionCount: number };
+    expect(summary.actionCount).toBe(0);
   });
 });

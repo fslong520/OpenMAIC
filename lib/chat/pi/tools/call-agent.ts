@@ -27,6 +27,7 @@ import {
   parseStructuredChunk,
   type ParseResult,
 } from '@/lib/chat/structured-output';
+import { createRawToolCallExtractor, type RawToolCallExtraction } from './raw-tool-calls';
 import type { AgentConfig } from '@/lib/orchestration/registry/types';
 import type { AgentTurnSummary, WhiteboardActionRecord } from '@/lib/orchestration/types';
 import type { ThinkingConfig } from '@/lib/types/provider';
@@ -92,7 +93,13 @@ type ChildMessageEvent = {
 };
 type ActionWarning = {
   actionName?: string;
-  reason: 'unknown_action' | 'invalid_params' | 'raw_structured_fallback';
+  reason:
+    | 'unknown_action'
+    | 'invalid_params'
+    | 'raw_structured_fallback'
+    | 'raw_tool_call_incomplete'
+    | 'raw_tool_call_unsupported'
+    | 'raw_tool_call_invalid';
   message: string;
 };
 
@@ -996,23 +1003,66 @@ export function buildCallAgentTool(opts: {
         const abortChild = () => child.abort();
         childAbort.signal.addEventListener('abort', abortChild, { once: true });
         const parserState = createParserState();
+        const rawToolCalls = createRawToolCallExtractor();
+        const processRawToolCallExtraction = async (
+          extraction: RawToolCallExtraction,
+        ): Promise<void> => {
+          if (extraction.sawToolCall) sawStructuredOutput = true;
+          for (const warning of extraction.warnings) {
+            console.warn(
+              '[blackboard] raw tool call skipped',
+              warning.reason,
+              warning.actionName ?? 'unknown',
+            );
+            warn(warning);
+          }
+          for (const segment of extraction.segments) {
+            if (segment.type === 'text') {
+              sawStructuredOutput = sawStructuredOutput || segment.text.includes('[');
+              const result = parseStructuredChunk(segment.text, parserState);
+              await processParseResult({
+                result,
+                signal: childAbort.signal,
+                messageId,
+                send,
+                toolsByName: childToolsByName,
+                body: opts.body,
+                appendText: (content) => {
+                  text += content;
+                },
+                warn,
+              });
+              continue;
+            }
+
+            const action: ParsedAction = {
+              actionId: nanoid(),
+              actionName: segment.actionName,
+              params: segment.params,
+            };
+            await processParseResult({
+              result: {
+                textChunks: [],
+                actions: [action],
+                isDone: false,
+                ordered: [{ type: 'action', index: 0 }],
+              },
+              signal: childAbort.signal,
+              messageId,
+              send,
+              toolsByName: childToolsByName,
+              body: opts.body,
+              appendText: (content) => {
+                text += content;
+              },
+              warn,
+            });
+          }
+        };
         const unsubscribe = child.subscribe(async (event) => {
           const delta = getAssistantTextDelta(event);
           if (!delta) return;
-          sawStructuredOutput = sawStructuredOutput || delta.includes('[');
-          const result = parseStructuredChunk(delta, parserState);
-          await processParseResult({
-            result,
-            signal: childAbort.signal,
-            messageId,
-            send,
-            toolsByName: childToolsByName,
-            body: opts.body,
-            appendText: (content) => {
-              text += content;
-            },
-            warn,
-          });
+          await processRawToolCallExtraction(rawToolCalls.push(delta));
         });
 
         let legacyAgentEnded = false;
@@ -1088,6 +1138,7 @@ export function buildCallAgentTool(opts: {
         let finalText = text.trim();
         try {
           childAbort.signal.throwIfAborted();
+          await processRawToolCallExtraction(rawToolCalls.flush());
           await processParseResult({
             result: finalizeParser(parserState),
             signal: childAbort.signal,
