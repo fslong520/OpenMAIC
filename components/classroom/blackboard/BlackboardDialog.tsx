@@ -18,8 +18,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { RotateCcw, X } from 'lucide-react';
 import katex from 'katex';
 import type { PPTElement } from '@openmaic/dsl';
-import type { BlackboardElement } from '@/lib/blackboard/elements';
-import { svgDataUrl } from '@/lib/blackboard/svg';
+import { SVG_DATA_URL_PREFIX } from '@/lib/blackboard/svg';
 import { safeKatexOptions } from '@openmaic/dsl';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { useBlackboardStore, fetchBlackboard, selectSceneElements } from '@/lib/store/blackboard';
@@ -42,7 +41,7 @@ import {
 } from '@/lib/blackboard/chalk';
 import './blackboard.css';
 
-const EMPTY_ELEMENTS: BlackboardElement[] = [];
+const EMPTY_ELEMENTS: PPTElement[] = [];
 
 function LatexHtml({ latex }: { readonly latex: string }) {
   const html = useMemo(() => {
@@ -130,7 +129,7 @@ export function BlackboardElementView({
   element,
   animDelay,
 }: {
-  readonly element: BlackboardElement;
+  readonly element: PPTElement;
   /** Seconds to wait before this element's entry animation; undefined = static. */
   readonly animDelay?: number;
 }) {
@@ -143,14 +142,17 @@ export function BlackboardElementView({
     transform: 'rotate' in element && element.rotate ? `rotate(${element.rotate}deg)` : undefined,
   };
 
-  if (element.type === 'svg') {
-    // Whole-board animation: rendered through an <img> data URL only —
-    // there is no innerHTML path, so stored markup can never execute.
-    // The replay button remounts by key, which restarts the SMIL/CSS
-    // animation; the entrance animation delay does not apply to <img>.
+  if (element.type === 'image') {
+    // Only the validated animated-SVG data URL renders; any other src
+    // (the gate should already have blocked it) draws nothing here.
+    // Rendered through <img> only — there is no innerHTML path, so
+    // stored markup can never execute. The replay button remounts by
+    // key, which restarts the SMIL/CSS animation; the entrance delay
+    // does not apply to <img>.
+    if (!element.src.startsWith(SVG_DATA_URL_PREFIX)) return null;
     return (
       <img
-        src={svgDataUrl(element.svg)}
+        src={element.src}
         alt=""
         aria-hidden
         draggable={false}

@@ -13,6 +13,9 @@
 /** Hard cap on the raw SVG text (also stated in the tool description). */
 export const SVG_MAX_LENGTH = 30000;
 
+/** The only image src format the blackboard accepts for animated demos. */
+export const SVG_DATA_URL_PREFIX = 'data:image/svg+xml;charset=utf-8,';
+
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 const FORBIDDEN_TAGS = ['script', 'foreignObject', 'iframe', 'image', 'object', 'embed'];
@@ -73,5 +76,5 @@ export function validateSvgDocument(svg: unknown): string | null {
  * never needs an HTML escape.
  */
 export function svgDataUrl(svg: string): string {
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  return SVG_DATA_URL_PREFIX + encodeURIComponent(svg);
 }

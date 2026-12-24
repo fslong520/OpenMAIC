@@ -200,19 +200,20 @@ describe('POST /api/classroom/blackboard', () => {
     persistence.createClassroomBlackboardService.mockResolvedValue(service);
     const { POST } = await loadRoute();
 
-    const validSvg = {
+    const svgDoc =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 563" width="1000" height="563">' +
+      '<rect x="40" y="40" width="200" height="100" fill="#ffd166"/></svg>';
+    const validImage = {
       id: 'bb-s1',
-      type: 'svg',
-      svg:
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 563" width="1000" height="563">' +
-        '<rect x="40" y="40" width="200" height="100" fill="#ffd166"/></svg>',
+      type: 'image',
+      src: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgDoc)}`,
       left: 0,
       top: 0,
       width: 1000,
       height: 563,
     };
     const ok = await POST(
-      postRequest({ stageId: 's1', sceneId: 'c1', op: 'append', element: validSvg }),
+      postRequest({ stageId: 's1', sceneId: 'c1', op: 'append', element: validImage }),
     );
     expect(ok.status).toBe(200);
 
@@ -221,10 +222,24 @@ describe('POST /api/classroom/blackboard', () => {
         stageId: 's1',
         sceneId: 'c1',
         op: 'append',
-        element: { ...validSvg, id: 'bb-s2', svg: '<svg><script>alert(1)</script></svg>' },
+        element: {
+          ...validImage,
+          id: 'bb-s2',
+          src: `data:image/svg+xml;charset=utf-8,${encodeURIComponent('<svg><script>alert(1)</script></svg>')}`,
+        },
       }),
     );
     expect(scripted.status).toBe(400);
+
+    const remote = await POST(
+      postRequest({
+        stageId: 's1',
+        sceneId: 'c1',
+        op: 'append',
+        element: { ...validImage, id: 'bb-s3', src: 'https://evil.example/x.svg' },
+      }),
+    );
+    expect(remote.status).toBe(400);
     expect(service.append).toHaveBeenCalledTimes(1);
   });
 

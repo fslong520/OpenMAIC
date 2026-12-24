@@ -216,6 +216,7 @@ describe('chalkboard look and motion', () => {
     const built = buildBlackboardElement('bb_write_svg', { svg }, 'bb-svg-r');
     expect(built.ok).toBe(true);
     if (!built.ok) return;
+    expect(built.element.type).toBe('image');
     const markup = renderToStaticMarkup(
       createElement(BlackboardElementView, { element: built.element }),
     );
@@ -225,6 +226,23 @@ describe('chalkboard look and motion', () => {
     // the raw document never becomes DOM markup — only a URL-encoded src
     expect(markup).not.toContain('<rect');
     expect(markup).not.toContain('dangerouslySetInnerHTML');
+  });
+
+  it('draws nothing for an image element whose src is not the board data URL', () => {
+    const foreign = {
+      id: 'bb-img-x',
+      type: 'image' as const,
+      src: 'https://evil.example/x.png',
+      fixedRatio: false,
+      left: 0,
+      top: 0,
+      width: 1000,
+      height: 563,
+      rotate: 0,
+    };
+    const markup = renderToStaticMarkup(createElement(BlackboardElementView, { element: foreign }));
+    expect(markup).not.toContain('<img');
+    expect(markup).not.toContain('blackboard-svg');
   });
 
   it('renders the replay button with its accessible label', () => {

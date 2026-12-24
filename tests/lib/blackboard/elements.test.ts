@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { normalizeElement } from '@openmaic/dsl';
+import { svgDataUrl } from '@/lib/blackboard/svg';
 import {
   buildBlackboardElement,
   validateBlackboardParams,
@@ -275,6 +277,10 @@ describe('validateStoredBlackboardElement (API gate)', () => {
       const built = buildBlackboardElement(action, params, 'bb-rt');
       expect(built.ok, `${action} should build`).toBe(true);
       if (!built.ok) continue;
+      // The DSL runtime normalizes everything the builder produces — the
+      // regression gate that caught type:'svg' being rejected by the
+      // whiteboard runtime payload check.
+      expect(() => normalizeElement(built.element), `${action} must normalize`).not.toThrow();
       expect(
         validateStoredBlackboardElement(built.element),
         `${action} should pass the API gate`,
@@ -292,27 +298,42 @@ describe('bb_write_svg (whole-board animation)', () => {
     const built = buildBlackboardElement('bb_write_svg', { svg: VALID_SVG }, 'bb-svg-1');
     expect(built.ok).toBe(true);
     if (!built.ok) return;
+    // carried by a standard DSL image element with the SVG data URL src
     expect(built.element).toMatchObject({
-      type: 'svg',
+      type: 'image',
       left: 0,
       top: 0,
       width: 1000,
       height: 563,
     });
+    const src = (built.element as { src?: string }).src ?? '';
+    expect(src.startsWith('data:image/svg+xml;charset=utf-8,')).toBe(true);
+    expect(() => normalizeElement(built.element)).not.toThrow();
     expect(validateStoredBlackboardElement(built.element)).toBeNull();
   });
 
-  it('rejects stored svg elements with scripts, extra fields or wrong geometry', () => {
+  it('rejects stored image elements with scripts, foreign src or wrong geometry', () => {
     const base = {
       id: 'bb-s',
-      type: 'svg',
-      svg: VALID_SVG,
+      type: 'image',
+      src: svgDataUrl(VALID_SVG),
       left: 0,
       top: 0,
       width: 1000,
       height: 563,
     };
-    expect(validateStoredBlackboardElement({ ...base, svg: scriptSvg })).toMatch(/script/);
+    // script smuggled inside the decoded document
+    expect(validateStoredBlackboardElement({ ...base, src: svgDataUrl(scriptSvg) })).toMatch(
+      /script/,
+    );
+    // foreign src: http and other data MIME fail the prefix check
+    expect(validateStoredBlackboardElement({ ...base, src: 'https://evil.example/x.svg' })).toMatch(
+      /data URL/,
+    );
+    expect(validateStoredBlackboardElement({ ...base, src: 'data:image/png;base64,AAAA' })).toMatch(
+      /data URL/,
+    );
+    // exact field set + pinned geometry
     expect(validateStoredBlackboardElement({ ...base, onclick: 'x' })).not.toBeNull();
     expect(validateStoredBlackboardElement({ ...base, left: 10 })).not.toBeNull();
     expect(validateStoredBlackboardElement({ ...base, width: 500 })).not.toBeNull();

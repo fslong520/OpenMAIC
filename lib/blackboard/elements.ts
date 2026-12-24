@@ -9,7 +9,7 @@
  */
 
 import type { CodeLine, PPTElement } from '@openmaic/dsl';
-import { validateSvgDocument } from '@/lib/blackboard/svg';
+import { SVG_DATA_URL_PREFIX, svgDataUrl, validateSvgDocument } from '@/lib/blackboard/svg';
 
 export const BLACKBOARD_ACTIONS = [
   'bb_write_text',
@@ -38,25 +38,8 @@ const SHAPE_PATHS: Record<'rectangle' | 'circle' | 'triangle', string> = {
   triangle: 'M 500 0 L 1000 1000 L 0 1000 Z',
 };
 
-/**
- * Whole-board animated SVG element (`bb_write_svg`). Fixed to the full
- * 1000 x 563 canvas at the origin; rendered as an `<img>` data URL.
- */
-export interface BlackboardSvgElement {
-  id: string;
-  type: 'svg';
-  svg: string;
-  left: 0;
-  top: 0;
-  width: typeof BLACKBOARD_WIDTH;
-  height: typeof BLACKBOARD_HEIGHT;
-}
-
-/** Every element the blackboard store may hold. */
-export type BlackboardElement = PPTElement | BlackboardSvgElement;
-
 export type BlackboardBuildResult =
-  | { ok: true; element: BlackboardElement }
+  | { ok: true; element: PPTElement }
   | { ok: false; reason: string };
 
 type UnknownRecord = Record<string, unknown>;
@@ -236,17 +219,20 @@ export function buildBlackboardElement(
   if (action === 'bb_write_svg') {
     const svgError = validateSvgDocument(p.svg);
     if (svgError) return { ok: false, reason: `bb_write_svg: ${svgError}` };
+    // The DSL runtime normalizes only its own element types, so the demo is
+    // carried by a standard `image` element whose src is the validated
+    // SVG data URL (the renderer recognizes exactly this prefix).
     return {
       ok: true,
       element: {
         id: elementId,
-        type: 'svg',
-        svg: (p.svg as string).trim(),
+        type: 'image',
+        src: svgDataUrl((p.svg as string).trim()),
         left: 0,
         top: 0,
         width: BLACKBOARD_WIDTH,
         height: BLACKBOARD_HEIGHT,
-      },
+      } as unknown as PPTElement,
     };
   }
 
@@ -507,7 +493,7 @@ const ALLOWED_TABLE_KEYS = new Set([
   'data',
   'outline',
 ]);
-const ALLOWED_SVG_KEYS = new Set(['id', 'type', 'svg', 'left', 'top', 'width', 'height']);
+const ALLOWED_IMAGE_KEYS = new Set(['id', 'type', 'src', 'left', 'top', 'width', 'height']);
 const ALLOWED_CODE_KEYS = new Set([
   'id',
   'type',
@@ -536,7 +522,7 @@ export function validateStoredBlackboardElement(value: unknown): string | null {
   const type = el.type;
   if (
     typeof type !== 'string' ||
-    !['text', 'latex', 'shape', 'line', 'table', 'code', 'svg'].includes(type)
+    !['text', 'latex', 'shape', 'line', 'table', 'code', 'image'].includes(type)
   ) {
     return 'unknown element type';
   }
@@ -544,7 +530,7 @@ export function validateStoredBlackboardElement(value: unknown): string | null {
   if (typeof el.id !== 'string' || !ELEMENT_ID_RE.test(el.id)) return 'invalid element id';
   if (el.rotate !== undefined && !isFiniteNumber(el.rotate)) return 'invalid rotate';
 
-  if (type === 'svg') return checkStoredSvgElement(el);
+  if (type === 'image') return checkStoredImageElement(el);
 
   if (type === 'text') {
     const shapeError = checkShape(
@@ -760,22 +746,35 @@ export function validateStoredBlackboardElement(value: unknown): string | null {
   return null;
 }
 
-/** `svg` elements: exact field set plus the full document re-validation. */
-function checkStoredSvgElement(el: JsonObject): string | null {
+/**
+ * `image` elements on the blackboard: exact field set, src restricted to
+ * the animated-SVG data URL (which re-runs the full document validation
+ * after decoding), geometry pinned to the full board. http(s) and other
+ * data MIME types fail the prefix check before any decoding happens.
+ */
+function checkStoredImageElement(el: JsonObject): string | null {
   const shapeError = checkShape(
     el,
-    ['id', 'type', 'svg', 'left', 'top', 'width', 'height'],
-    ALLOWED_SVG_KEYS,
+    ['id', 'type', 'src', 'left', 'top', 'width', 'height'],
+    ALLOWED_IMAGE_KEYS,
   );
   if (shapeError) return shapeError;
-  const svgError = validateSvgDocument(el.svg);
+  if (typeof el.src !== 'string' || !el.src.startsWith(SVG_DATA_URL_PREFIX))
+    return 'image src must be an animated SVG data URL';
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(el.src.slice(SVG_DATA_URL_PREFIX.length));
+  } catch {
+    return 'image src is not a valid percent-encoded data URL';
+  }
+  const svgError = validateSvgDocument(decoded);
   if (svgError) return svgError;
   const boxError = checkBox(el);
   if (boxError) return boxError;
-  // The svg element is pinned to the full board at the origin; anything
-  // else would move the <img> box away from the SVG viewBox.
-  if (el.left !== 0 || el.top !== 0) return 'svg element must sit at 0,0';
+  // Pinned to the full board at the origin so the <img> box matches the
+  // SVG viewBox exactly.
+  if (el.left !== 0 || el.top !== 0) return 'image element must sit at 0,0';
   if (el.width !== BLACKBOARD_WIDTH || el.height !== BLACKBOARD_HEIGHT)
-    return `svg element must be ${BLACKBOARD_WIDTH}x${BLACKBOARD_HEIGHT}`;
+    return `image element must be ${BLACKBOARD_WIDTH}x${BLACKBOARD_HEIGHT}`;
   return null;
 }
