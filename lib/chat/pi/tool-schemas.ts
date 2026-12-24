@@ -69,7 +69,7 @@ export function getActionDescriptions(allowedActions: string[]): string {
     bb_write_code:
       'Write a code block on the classroom blackboard (1000x563 coordinates). Parameters: { language: string, code: string (use \\n for newlines), x: number, y: number, width?: number, height?: number, fileName?: string }',
     bb_write_svg:
-      'Draw the WHOLE classroom blackboard as one animated SVG demo (transparent background, 1000x563, root viewBox="0 0 1000 563"). Preferred for explanations and step-by-step demos: built-in SMIL/CSS animation reveals the content in 3-5 beats over 6-12 seconds and holds the final state. Call it ONCE after bb_clear for a demo — do not stack raw text/shape elements for the same explanation. No scripts, no event handlers (on*=), no external URLs, no <foreignObject>/<iframe>/<image>, no javascript: — at most ~15000 characters. Parameters: { svg: string }',
+      'Draw the WHOLE classroom blackboard as one animated SVG demo (transparent background, 1000x563, root viewBox="0 0 1000 563"). Preferred for explanations and step-by-step demos: built-in SMIL/CSS animation reveals the content in 3-5 beats over 6-12 seconds and holds the final state. Call it ONCE after bb_clear for a demo — do not stack raw text/shape elements for the same explanation. No scripts, no event handlers (on*=), no external URLs, no <foreignObject>/<iframe>/<image>, no javascript: — hard limit 30000 characters, keep it ≤15000. Parameters: { svg: string }',
     bb_clear:
       'Clear the classroom blackboard of the current scene. Use only when starting an unrelated topic. Parameters: {}',
     play_video:

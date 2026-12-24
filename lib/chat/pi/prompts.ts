@@ -74,6 +74,8 @@ export function buildDirectorPrompt(
   hasWhiteboardService = false,
   /** Set only when Native Children get fetch_url; `webFetch: null` omits the section. */
   childFetch?: { searchConfigured: boolean },
+  /** Whether this turn actually exposes the bb_* blackboard tools (QA + whiteboard on). */
+  opts?: { enableWhiteboardTools?: boolean },
 ): string {
   const agentList = agents
     .map(
@@ -95,6 +97,20 @@ export function buildDirectorPrompt(
           .join('\n')
       : 'None yet.';
   const isDiscussion = body.config.sessionType === 'discussion';
+  // The demo mandates name bb_* tools; they may only appear when this turn
+  // really exposes them (QA session + whiteboard on, see exposure.ts) and an
+  // explainer agent exists to receive the call.
+  const blackboardExposed =
+    opts?.enableWhiteboardTools === true &&
+    body.config.sessionType === 'qa' &&
+    agents.some((agent) => agent.role === 'teacher' || agent.role === 'assistant');
+  const demoRules = blackboardExposed
+    ? [
+        'Demo/re-explain requests route to ONE explainer: when the user asks to re-explain the current page with an SVG/animation/drawing/demo (e.g. 用svg动画重新讲, 画图演示, 可视化重讲) or reports not understanding (没听懂, 不明白, 再讲讲), call `call_agent` on a teacher agent first — fall back to an assistant only when no teacher exists — and never call a student agent for this.',
+        'In that `call_agent` instruction state explicitly: the agent MUST clear the blackboard (bb_clear, when it has content) and call bb_write_svg exactly once for the whole demo — a text-only reply is not acceptable.',
+        'Do not fan out one demo request to several agents; delegate to a single explainer. If that agent replies without any blackboard action, restate the same requirement to that same agent once (at most once).',
+      ]
+    : [];
   const triggerAgentId = body.config.triggerAgentId;
 
   return [
@@ -103,9 +119,7 @@ export function buildDirectorPrompt(
     'For this PoC, you MUST call `call_agent` at least once before your final answer.',
     'Finish when the classroom answer is clear. Prefer 1-2 classroom agents; call another agent only when it would help answer the user.',
     'Do not write the classroom response yourself. The selected agent should produce the visible response.',
-    'Demo/re-explain requests route to ONE explainer: when the user asks to re-explain the current page with an SVG/animation/drawing/demo (e.g. 用svg动画重新讲, 画图演示, 可视化重讲) or reports not understanding (没听懂, 不明白, 再讲讲), call `call_agent` on a teacher agent first — fall back to an assistant only when no teacher exists — and never call a student agent for this.',
-    'In that `call_agent` instruction state explicitly: the agent MUST clear the blackboard (bb_clear, when it has content) and call bb_write_svg exactly once for the whole demo — a text-only reply is not acceptable.',
-    'Do not fan out one demo request to several agents; delegate to a single explainer. If that agent replies without any blackboard action, restate the same requirement to that same agent once (at most once).',
+    ...demoRules,
     'After the useful tool results come back, call exactly one terminal tool, then finish with a short internal summary only.',
     ...(childFetch
       ? [
@@ -449,11 +463,12 @@ export function buildBlackboardGuidelines(availableActions: readonly string[]): 
     '- When the learner asks to re-explain the CURRENT page with SVG/animation/drawing/demo/visualization (e.g. 用svg动画重新讲, 画图演示, 可视化重讲) or says they did not understand (e.g. 没听懂, 不明白, 听不懂, 再讲一遍, 重新讲), you MUST re-explain the CURRENT page on the blackboard: first bb_clear the old board if it has content, then call bb_write_svg EXACTLY ONCE for the whole animated demo, then speak. A text-only reply is INVALID for this request. Call the tool BEFORE speaking; if the tool returns an error, fix the parameters and retry once — never silently fall back to plain text. Do not stack bb_write_text/shape/line/table/code for a demo.',
     "- Before drawing, decide ONE key point: the single spot where the learner is stuck on THIS page, using this page's own example. Do not redraw the whole page and do not repeat your previous text answer.",
     "- Structure the demo as 3-5 beats that appear in order: (1) the concrete model first — draw this page's example (e.g. a bar split into 4 equal parts, a pizza, a number line, flow blocks); (2) circle/highlight exactly the part asked about; (3) connect it to its meaning with arrows/brackets; (4) give the symbol/formula; (5) one conclusion line at the bottom. Each beat animates in; the final state must stay readable for a long time.",
-    '- Animate with SMIL only (animate/animateTransform/animateMotion/set) or an inline <style> keyframes block: stagger begin/animation-delay (e.g. 0/2/4/6/8s) and use opacity fades, stroke-dashoffset draw-ons, translate/scale, and color emphasis (emphasis yellow #ffd166, secondary #7fd4f0, error #ff8a8a, chalk #f5f2e8, muted #a9c3b6). Total 6-12s, fill="freeze"/forwards, no loops (a subtle pulse highlight is OK). No JS, no event handlers, no external URLs; at most ~15000 characters.',
-    '- Canvas: root <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 563" width="1000" height="563" font-family="KaiTi, STKaiti, \'Noto Serif SC\', \'Noto Serif CJK SC\', serif">; transparent background; safe margins 40..960 / 40..523. Title 36-42px, labels 24-30px, formulas 42-64px; short text (max ~16 Chinese characters per line), at most ~8 text lines board-wide; the main model big (~150-450px); labels sit next to what they point at and arrows carry a short label. No paragraphs or bullet lists inside the SVG.',
+    '- Animate with SMIL only (animate/animateTransform/animateMotion/set) or an inline <style> keyframes block: stagger begin/animation-delay (e.g. 0/2/4/6/8s) and use opacity fades, stroke-dashoffset draw-ons, translate/scale, and color emphasis (emphasis yellow #ffd166, secondary #7fd4f0, error #ff8a8a, chalk #f5f2e8, muted #a9c3b6). Total 6-12s, fill="freeze"/forwards, no loops (a subtle pulse highlight is OK). No JS, no event handlers, no external URLs; hard limit 30000 characters, keep it ≤15000.',
+    '- Canvas: root <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 563" width="1000" height="563" font-family="KaiTi, STKaiti, \'Noto Serif SC\', \'Noto Serif CJK SC\', serif">; transparent background; text stays inside x=40..960 and y=40..500 (graphics may use down to y=523). Title 36-42px, labels 24-30px, formulas 42-64px; short text (max ~16 Chinese characters per line); the main model big (~150-450px); labels sit next to what they point at and arrows carry a short label. No paragraphs or bullet lists inside the SVG.',
+    '- Layout rules (generic): every fact appears exactly ONCE — the figure caption, any explanation box and the bottom summary must not repeat the same sentence. Keep exactly ONE bottom summary line (the only text with baseline y>=470); put figure notes beside the figure or drop them. Every text baseline stays y<=500, leaving the bottom clear. At most 7 text lines board-wide. Before emitting, self-check: no two text blocks overlap, none sits on top of a graphic, and everything lies inside x=40..960 and y=40..500.',
     '- Speak 4-6 short sentences matched to the beats (say what to look at first, then the conclusion). Do not read labels or tool names aloud, do not announce "look at the board" and then stay silent, and do not repeat your previous answer.',
     '- Labels must describe the element they sit on. For a bar/pizza split into 4 equal parts: each part IS 1/4, so label exactly ONE part 1/4; show 2/4 by highlighting two parts (or a bracket spanning two), 3/4 by three parts, 4/4 by all four. Cumulative fractions come from more parts highlighted plus a legend/bracket — never give different single parts increasing numerators (1/4, 2/4, 3/4 on separate parts is wrong).',
-    '- Example (fractions page): a bar split into 4 equal parts -> light up 1 part and label it 1/4 -> light up 2 parts and label the span 2/4 -> light up 3 parts -> 4 parts -> one conclusion sentence.',
+    '- Example (fractions page, copy this layout): one model (a bar or pizza split into 4 equal parts) centered at y~150-400 with NO caption under it -> light up 1 part and label it 1/4 beside the model -> light up 2 parts labeled 2/4 -> 3 parts -> 4 parts -> exactly one bottom summary line at y=470..500 (e.g. "每份是1/4，4份合起来是4/4") and nothing else on that row.',
     '- Never emit tool-call syntax (e.g. <|...|> or <function ...>) in visible speech or inside SVG text.',
     '- For simple facts, short definitions, or one-sentence answers, reply in text without drawing.',
     '- bb_write_text is for short labels only (never paragraphs); for a whole step-by-step demo prefer bb_write_svg. In a Q&A turn draw ONLY with the bb_* blackboard tools: the full-screen whiteboard (wb_*) tools are not provided this turn. Use bb_clear only when starting an unrelated topic on this scene.',

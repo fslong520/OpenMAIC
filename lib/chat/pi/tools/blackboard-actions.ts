@@ -166,7 +166,7 @@ const BLACKBOARD_TOOL_LABELS: Record<BlackboardActionName, { label: string; desc
     bb_write_svg: {
       label: 'Blackboard SVG animation',
       description:
-        'Draw the WHOLE classroom blackboard as one animated SVG demo (transparent background, 1000x563, root viewBox="0 0 1000 563"). Preferred for explanations and step-by-step demos: built-in SMIL/CSS animation reveals the content in 3-5 beats over 6-12 seconds and holds the final state. Call it ONCE after bb_clear for a demo — do not stack raw text/shape elements for the same explanation. No scripts, no event handlers (on*=), no external URLs, no <foreignObject>/<iframe>/<image>, no javascript: — at most ~15000 characters. Parameters: { svg: string }',
+        'Draw the WHOLE classroom blackboard as one animated SVG demo (transparent background, 1000x563, root viewBox="0 0 1000 563"). Preferred for explanations and step-by-step demos: built-in SMIL/CSS animation reveals the content in 3-5 beats over 6-12 seconds and holds the final state. Call it ONCE after bb_clear for a demo — do not stack raw text/shape elements for the same explanation. No scripts, no event handlers (on*=), no external URLs, no <foreignObject>/<iframe>/<image>, no javascript: — hard limit 30000 characters, keep it ≤15000. Parameters: { svg: string }',
     },
     bb_clear: {
       label: 'Clear blackboard',

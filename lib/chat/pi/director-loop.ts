@@ -280,6 +280,7 @@ export async function runPiDirectorLoop(opts: {
       opts.childRuntimeMode === 'native' && opts.nativeWebFetch
         ? { searchConfigured: Boolean(opts.nativeWebSearchConfig) }
         : undefined,
+      { enableWhiteboardTools: opts.enableWhiteboardTools },
     ),
     tools,
     allowedToolNames: new Set(tools.map((tool) => tool.name)),

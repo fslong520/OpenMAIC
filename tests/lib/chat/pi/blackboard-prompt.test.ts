@@ -81,6 +81,12 @@ describe('legacy child prompt blackboard rules', () => {
     expect(prompt).toContain('never give different single parts increasing numerators');
     // no tool-call syntax in visible output
     expect(prompt).toContain('tool-call syntax');
+    // layout rules: no repeated facts, one bottom line, y<=500, <=7 lines, self-check
+    expect(prompt).toContain('every fact appears exactly ONCE');
+    expect(prompt).toContain('exactly ONE bottom summary line');
+    expect(prompt).toContain('y<=500');
+    expect(prompt).toContain('At most 7 text lines');
+    expect(prompt).toContain('self-check');
     // hard trigger + invalid-text + retry rules
     expect(prompt).toContain('A text-only reply is INVALID');
     expect(prompt).toContain('Call the tool BEFORE speaking');
@@ -117,14 +123,41 @@ describe('native child prompt blackboard rules', () => {
 });
 
 describe('director prompt demo routing', () => {
-  it('routes demo/re-explain requests to one teacher explainer with a hard blackboard mandate', async () => {
+  const exposed = { enableWhiteboardTools: true };
+  // exposure gate mirrors exposure.ts: explicit QA session + tools on
+  const qaBody = () =>
+    ({ ...makeBody(), config: { ...makeBody().config, sessionType: 'qa' } }) as never;
+
+  it('routes demo/re-explain requests to one teacher explainer when the tools are exposed', async () => {
     const { buildDirectorPrompt } = await import('@/lib/chat/pi/prompts');
-    const prompt = buildDirectorPrompt(makeBody(), [teacher], false, false);
+    const prompt = buildDirectorPrompt(qaBody(), [teacher], false, false, undefined, exposed);
     expect(prompt).toContain('route to ONE explainer');
     expect(prompt).toContain('call `call_agent` on a teacher agent first');
     expect(prompt).toContain('never call a student agent');
     expect(prompt).toContain('bb_write_svg exactly once');
     expect(prompt).toContain('a text-only reply is not acceptable');
     expect(prompt).toContain('at most once');
+  });
+
+  it('injects no bb mandate outside QA, with the whiteboard off, or without an explainer', async () => {
+    const { buildDirectorPrompt } = await import('@/lib/chat/pi/prompts');
+    const student = { ...teacher, id: 'student-1', role: 'student' } as unknown as AgentConfig;
+
+    const nonQa = buildDirectorPrompt(
+      { ...makeBody(), config: { ...makeBody().config, sessionType: 'lecture' } } as never,
+      [teacher],
+      false,
+      false,
+      undefined,
+      exposed,
+    );
+    expect(nonQa).not.toContain('bb_write_svg');
+
+    const whiteboardOff = buildDirectorPrompt(qaBody(), [teacher], false, false, undefined, {});
+    expect(whiteboardOff).not.toContain('bb_write_svg');
+
+    const noExplainer = buildDirectorPrompt(qaBody(), [student], false, false, undefined, exposed);
+    expect(noExplainer).not.toContain('bb_write_svg');
+    expect(noExplainer).not.toContain('bb_clear');
   });
 });
