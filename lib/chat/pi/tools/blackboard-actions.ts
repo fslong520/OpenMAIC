@@ -216,13 +216,20 @@ export function buildBlackboardTools(opts: BlackboardToolOptions): AgentTool[] {
           );
         }
         const validationError = validateBlackboardParams(name, params);
-        if (validationError) return fail(`Action ${name} skipped: ${validationError}`);
+        if (validationError) {
+          // Server-side diagnostic: distinguishes "the model never called
+          // the tool" from "the tool rejected it" in real-device logs.
+          // The validator messages are bounded and never echo the SVG body.
+          console.warn('[blackboard] action rejected', name, validationError);
+          return fail(`Action ${name} skipped: ${validationError}`);
+        }
 
         opts.abortSignal?.throwIfAborted();
         const actionParams: Record<string, unknown> = { ...(params as object), sceneId };
         if (name !== 'bb_clear') actionParams.elementId = nanoid();
 
         const actionId = nanoid();
+        console.info('[blackboard] action sent', name);
         await opts.send({
           type: 'action',
           data: {

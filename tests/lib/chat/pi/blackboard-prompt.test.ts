@@ -81,6 +81,11 @@ describe('legacy child prompt blackboard rules', () => {
     expect(prompt).toContain('never give different single parts increasing numerators');
     // no tool-call syntax in visible output
     expect(prompt).toContain('tool-call syntax');
+    // hard trigger + invalid-text + retry rules
+    expect(prompt).toContain('A text-only reply is INVALID');
+    expect(prompt).toContain('Call the tool BEFORE speaking');
+    expect(prompt).toContain('retry once');
+    expect(prompt).toContain('用svg动画重新讲');
   });
 
   it('adds no blackboard obligations without bb tools', async () => {
@@ -108,5 +113,18 @@ describe('native child prompt blackboard rules', () => {
     const prompt = buildNativeChildPrompt(makeBody(), teacher, [], ['wb_draw_text', 'wb_read']);
     expect(prompt).not.toContain('# Classroom Blackboard');
     expect(prompt).not.toContain('没听懂');
+  });
+});
+
+describe('director prompt demo routing', () => {
+  it('routes demo/re-explain requests to one teacher explainer with a hard blackboard mandate', async () => {
+    const { buildDirectorPrompt } = await import('@/lib/chat/pi/prompts');
+    const prompt = buildDirectorPrompt(makeBody(), [teacher], false, false);
+    expect(prompt).toContain('route to ONE explainer');
+    expect(prompt).toContain('call `call_agent` on a teacher agent first');
+    expect(prompt).toContain('never call a student agent');
+    expect(prompt).toContain('bb_write_svg exactly once');
+    expect(prompt).toContain('a text-only reply is not acceptable');
+    expect(prompt).toContain('at most once');
   });
 });

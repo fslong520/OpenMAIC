@@ -98,16 +98,28 @@ describe('blackboard tool dispatch', () => {
     expect(actions[0].data.messageId).toBe('msg-1');
   });
 
-  it('skips invalid params without dispatching', async () => {
+  it('skips invalid params without dispatching and logs the rejection', async () => {
     const events: StatelessEvent[] = [];
     const send = async (event: StatelessEvent) => {
       events.push(event);
     };
-    const tools = await buildTools({ enableWhiteboardTools: true, send });
-    const text = tools.find((tool) => tool.name === 'bb_write_text')!;
-    const result = await text.execute('call-3', { content: '', x: 0, y: 0 });
-    expect(result).toMatchObject({ isError: true });
-    expect(events).toHaveLength(0);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const tools = await buildTools({ enableWhiteboardTools: true, send });
+      const text = tools.find((tool) => tool.name === 'bb_write_text')!;
+      const result = await text.execute('call-3', { content: '', x: 0, y: 0 });
+      expect(result).toMatchObject({ isError: true });
+      expect(events).toHaveLength(0);
+      // diagnostic: real-device logs can tell "model never called" from
+      // "tool rejected" — without echoing element bodies
+      expect(warn).toHaveBeenCalledWith(
+        '[blackboard] action rejected',
+        'bb_write_text',
+        expect.stringContaining('content'),
+      );
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('falls back to text guidance when the request has no current scene', async () => {
