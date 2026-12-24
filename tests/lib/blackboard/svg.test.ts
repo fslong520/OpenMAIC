@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { SVG_MAX_LENGTH, svgDataUrl, validateSvgDocument } from '@/lib/blackboard/svg';
 
@@ -98,5 +99,44 @@ describe('svgDataUrl', () => {
     const url = svgDataUrl(VALID);
     expect(url.startsWith('data:image/svg+xml;charset=utf-8,')).toBe(true);
     expect(decodeURIComponent(url.slice(url.indexOf(',') + 1))).toBe(VALID);
+  });
+});
+
+describe('well-formedness (real XML parser)', () => {
+  const root =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 563" width="1000" height="563">';
+  const wrap = (inner: string) => `${root}${inner}</svg>`;
+  const demo3 = readFileSync(
+    new URL('./fixtures/demo3-mismatched-tags.svg', import.meta.url),
+    'utf8',
+  );
+
+  it('rejects the real-device fixture whose text/tspan tags mismatch', () => {
+    const error = validateSvgDocument(demo3);
+    expect(error).toContain('not well-formed XML');
+    expect(error).toContain(':');
+    // never echoes the document body
+    expect(error).not.toContain('披萨');
+    expect(error).not.toContain('平均分成');
+    expect(error!.length).toBeLessThanOrEqual(210);
+  });
+
+  it('rejects a bare ampersand', () => {
+    expect(validateSvgDocument(wrap('<text>a & b</text>'))).toContain('not well-formed XML');
+  });
+
+  it('rejects an unclosed element', () => {
+    expect(validateSvgDocument(wrap('<g><rect width="10" height="10"/>'))).toContain(
+      'not well-formed XML',
+    );
+  });
+
+  it('still accepts a well-formed SMIL document', () => {
+    const ok = wrap(
+      '<g id="b"><rect width="10" height="10" fill="#ffd166"/>' +
+        '<animate attributeName="opacity" values="0;1" dur="1s" begin="0s" fill="freeze"/>' +
+        '<text x="40" y="80">1/4</text></g>',
+    );
+    expect(validateSvgDocument(ok)).toBeNull();
   });
 });

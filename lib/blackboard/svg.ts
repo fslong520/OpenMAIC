@@ -10,6 +10,8 @@
  * are the animation channel and carry no execution power inside `<img>`.
  */
 
+import { SaxesParser } from 'saxes';
+
 /** Hard cap on the raw SVG text (also stated in the tool description). */
 export const SVG_MAX_LENGTH = 30000;
 
@@ -67,7 +69,33 @@ export function validateSvgDocument(svg: unknown): string | null {
   // url(...) references must stay internal (#fragment); href="#id" is fine.
   if (/url\(\s*['"]?(?!#)/i.test(doc)) return 'only internal url(#id) references are allowed.';
 
+  // Well-formedness: the string checks above cannot see a mismatched or
+  // unclosed tag, and browsers render such a document as a broken <img>
+  // after storage. Parse with a real XML parser; the first error is
+  // reported as line:col + reason and never echoes the document body.
+  try {
+    const parser = new SaxesParser({ xmlns: true });
+    let firstError: string | null = null;
+    parser.on('error', (error: unknown) => {
+      if (firstError === null) {
+        const message = error instanceof Error ? error.message : String(error);
+        firstError = `svg is not well-formed XML: ${message}`;
+      }
+    });
+    parser.write(doc);
+    parser.close();
+    if (firstError !== null) return truncateXmlError(firstError);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return truncateXmlError(`svg is not well-formed XML: ${message}`);
+  }
+
   return null;
+}
+
+/** Keep the model-facing error short; it must never echo the SVG body. */
+function truncateXmlError(message: string): string {
+  return message.length > 200 ? `${message.slice(0, 200)}...` : message;
 }
 
 /**

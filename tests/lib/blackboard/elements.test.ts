@@ -347,6 +347,11 @@ describe('bb_write_svg (whole-board animation)', () => {
     expect(validateStoredBlackboardElement({ ...base, rotate: 90 })).toBeNull();
     expect(validateStoredBlackboardElement({ ...base, rotate: 'x' })).not.toBeNull();
     expect(validateStoredBlackboardElement({ ...base, fixedRatio: 'x' })).not.toBeNull();
+    // mismatched tags: the string checks pass but the XML parser must not
+    const broken = svgDataUrl(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 563" width="1000" height="563"><text>x</tspan></text></svg>',
+    );
+    expect(validateStoredBlackboardElement({ ...base, src: broken })).not.toBeNull();
   });
 
   it('produces an element_added payload the whiteboard runtime accepts', () => {

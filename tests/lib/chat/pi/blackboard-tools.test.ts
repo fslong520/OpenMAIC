@@ -98,6 +98,22 @@ describe('blackboard tool dispatch', () => {
     expect(actions[0].data.messageId).toBe('msg-1');
   });
 
+  it('rejects a non-well-formed svg before dispatch', async () => {
+    const events: StatelessEvent[] = [];
+    const send = async (event: StatelessEvent) => {
+      events.push(event);
+    };
+    const tools = await buildTools({ enableWhiteboardTools: true, send });
+    const svgTool = tools.find((tool) => tool.name === 'bb_write_svg')!;
+    const broken =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 563" width="1000" height="563">' +
+      '<text>x</tspan></text></svg>';
+    const result = await svgTool.execute('call-svg-broken', { svg: broken });
+    expect(result).toMatchObject({ isError: true });
+    expect(JSON.stringify(result)).toContain('not well-formed XML');
+    expect(events).toHaveLength(0);
+  });
+
   it('skips invalid params without dispatching and logs the rejection', async () => {
     const events: StatelessEvent[] = [];
     const send = async (event: StatelessEvent) => {
