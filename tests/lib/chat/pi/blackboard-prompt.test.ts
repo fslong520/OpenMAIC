@@ -43,6 +43,20 @@ const BB_TOOLS = [
   'bb_clear',
 ];
 
+describe('legacy action descriptions include the svg tool', () => {
+  it('lists bb_write_svg with its contract in Available actions', async () => {
+    const { getActionDescriptions } = await import('@/lib/chat/pi/tool-schemas');
+    const out = getActionDescriptions(['bb_write_svg', 'bb_clear']);
+    expect(out).toContain('- bb_write_svg:');
+    expect(out).toContain('viewBox="0 0 1000 563"');
+    expect(out).toContain('Parameters: { svg: string }');
+    expect(out).toContain('SMIL');
+    // and the legacy text description carries the demo-first note
+    const textOut = getActionDescriptions(['bb_write_text']);
+    expect(textOut).toContain('prefer bb_write_svg');
+  });
+});
+
 describe('legacy child prompt blackboard rules', () => {
   it('includes the mandatory board rules and the re-explain rule when bb tools exist', async () => {
     const { buildChildPrompt } = await import('@/lib/chat/pi/prompts');
@@ -53,6 +67,9 @@ describe('legacy child prompt blackboard rules', () => {
     expect(prompt).toContain('re-explain the CURRENT page on the blackboard');
     expect(prompt).toContain('fall back to a spoken explanation; never fail the turn');
     expect(prompt).toContain('bb_write_text');
+    // the Available actions section must actually list the svg tool
+    expect(prompt).toContain('- bb_write_svg:');
+    expect(prompt).toContain('viewBox="0 0 1000 563"');
     // animated-demo rules: one svg call, one key point, beats, SMIL
     expect(prompt).toContain('bb_write_svg EXACTLY ONCE');
     expect(prompt).toContain('ONE key point');
