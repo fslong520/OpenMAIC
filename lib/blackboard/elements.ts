@@ -232,6 +232,11 @@ export function buildBlackboardElement(
         top: 0,
         width: BLACKBOARD_WIDTH,
         height: BLACKBOARD_HEIGHT,
+        // The whiteboard runtime payload schema requires rotate on every
+        // element, and its canonical form carries fixedRatio — both must
+        // round-trip through the stored whitelist unchanged.
+        rotate: 0,
+        fixedRatio: true,
       } as unknown as PPTElement,
     };
   }
@@ -493,7 +498,17 @@ const ALLOWED_TABLE_KEYS = new Set([
   'data',
   'outline',
 ]);
-const ALLOWED_IMAGE_KEYS = new Set(['id', 'type', 'src', 'left', 'top', 'width', 'height']);
+const ALLOWED_IMAGE_KEYS = new Set([
+  'id',
+  'type',
+  'src',
+  'left',
+  'top',
+  'width',
+  'height',
+  'rotate',
+  'fixedRatio',
+]);
 const ALLOWED_CODE_KEYS = new Set([
   'id',
   'type',
@@ -755,10 +770,11 @@ export function validateStoredBlackboardElement(value: unknown): string | null {
 function checkStoredImageElement(el: JsonObject): string | null {
   const shapeError = checkShape(
     el,
-    ['id', 'type', 'src', 'left', 'top', 'width', 'height'],
+    ['id', 'type', 'src', 'left', 'top', 'width', 'height', 'rotate', 'fixedRatio'],
     ALLOWED_IMAGE_KEYS,
   );
   if (shapeError) return shapeError;
+  if (typeof el.fixedRatio !== 'boolean') return 'invalid fixedRatio';
   if (typeof el.src !== 'string' || !el.src.startsWith(SVG_DATA_URL_PREFIX))
     return 'image src must be an animated SVG data URL';
   let decoded: string;

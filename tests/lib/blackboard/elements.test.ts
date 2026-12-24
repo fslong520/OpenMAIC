@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { normalizeElement } from '@openmaic/dsl';
 import { svgDataUrl } from '@/lib/blackboard/svg';
+import { classroomBlackboardPayload } from '@/lib/blackboard/server';
+import { assertWhiteboardRuntimePayload } from '@/lib/whiteboard/runtime/validate';
 import {
   buildBlackboardElement,
   validateBlackboardParams,
@@ -305,6 +307,8 @@ describe('bb_write_svg (whole-board animation)', () => {
       top: 0,
       width: 1000,
       height: 563,
+      rotate: 0,
+      fixedRatio: true,
     });
     const src = (built.element as { src?: string }).src ?? '';
     expect(src.startsWith('data:image/svg+xml;charset=utf-8,')).toBe(true);
@@ -321,6 +325,8 @@ describe('bb_write_svg (whole-board animation)', () => {
       top: 0,
       width: 1000,
       height: 563,
+      rotate: 0,
+      fixedRatio: true,
     };
     // script smuggled inside the decoded document
     expect(validateStoredBlackboardElement({ ...base, src: svgDataUrl(scriptSvg) })).toMatch(
@@ -337,5 +343,32 @@ describe('bb_write_svg (whole-board animation)', () => {
     expect(validateStoredBlackboardElement({ ...base, onclick: 'x' })).not.toBeNull();
     expect(validateStoredBlackboardElement({ ...base, left: 10 })).not.toBeNull();
     expect(validateStoredBlackboardElement({ ...base, width: 500 })).not.toBeNull();
+    // rotate/fixedRatio are part of the exact key set the runtime needs
+    expect(validateStoredBlackboardElement({ ...base, rotate: 90 })).toBeNull();
+    expect(validateStoredBlackboardElement({ ...base, rotate: 'x' })).not.toBeNull();
+    expect(validateStoredBlackboardElement({ ...base, fixedRatio: 'x' })).not.toBeNull();
+  });
+
+  it('produces an element_added payload the whiteboard runtime accepts', () => {
+    const built = buildBlackboardElement('bb_write_svg', { svg: VALID_SVG }, 'bb-rt-svg');
+    expect(built.ok).toBe(true);
+    if (!built.ok) return;
+    const payload = classroomBlackboardPayload({
+      kind: 'element_added',
+      element: built.element as never,
+    });
+    expect(() => assertWhiteboardRuntimePayload(payload)).not.toThrow();
+
+    // regression: without rotate the runtime payload schema rejects it —
+    // this is the exact 400 the real device hit.
+    const { rotate: _dropped, ...withoutRotate } = built.element as unknown as Record<
+      string,
+      unknown
+    >;
+    const bad = classroomBlackboardPayload({
+      kind: 'element_added',
+      element: withoutRotate as never,
+    });
+    expect(() => assertWhiteboardRuntimePayload(bad)).toThrow(/rotate/);
   });
 });

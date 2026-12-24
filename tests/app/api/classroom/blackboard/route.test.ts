@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
 import { RuntimeAppendConflictError } from '@openmaic/storage';
+import { WhiteboardRuntimeNoChangeError } from '@/lib/whiteboard/runtime/types';
 
 const identity = vi.hoisted(() => ({
   resolveRequestOwner: vi.fn(),
@@ -211,6 +212,8 @@ describe('POST /api/classroom/blackboard', () => {
       top: 0,
       width: 1000,
       height: 563,
+      rotate: 0,
+      fixedRatio: true,
     };
     const ok = await POST(
       postRequest({ stageId: 's1', sceneId: 'c1', op: 'append', element: validImage }),
@@ -241,6 +244,55 @@ describe('POST /api/classroom/blackboard', () => {
     );
     expect(remote.status).toBe(400);
     expect(service.append).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears an already-empty board idempotently without appending', async () => {
+    identity.resolveRequestOwner.mockResolvedValue(ownerOk('owner-B'));
+    const service = fakeService(); // starts with elements: []
+    persistence.createClassroomBlackboardService.mockResolvedValue(service);
+    const { POST } = await loadRoute();
+
+    const res = await POST(postRequest({ stageId: 's1', sceneId: 'c1', op: 'clear' }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ elements: [], persisted: true });
+    expect(service.append).not.toHaveBeenCalled();
+  });
+
+  it('still clears a non-empty board', async () => {
+    identity.resolveRequestOwner.mockResolvedValue(ownerOk('owner-B'));
+    const service = fakeService();
+    persistence.createClassroomBlackboardService.mockResolvedValue(service);
+    const { POST } = await loadRoute();
+
+    const added = await POST(
+      postRequest({ stageId: 's1', sceneId: 'c1', op: 'append', element: validText }),
+    );
+    expect(added.status).toBe(200);
+
+    const cleared = await POST(postRequest({ stageId: 's1', sceneId: 'c1', op: 'clear' }));
+    expect(cleared.status).toBe(200);
+    expect(await cleared.json()).toMatchObject({ elements: [] });
+    expect(service.append).toHaveBeenCalledTimes(2);
+  });
+
+  it('answers 200 when a concurrent clear hits the runtime no-change error', async () => {
+    identity.resolveRequestOwner.mockResolvedValue(ownerOk('owner-B'));
+    const service = fakeService({
+      read: vi.fn(async () => ({ lastSeq: 3, whiteboard: { elements: [{ id: 'keep' }] } })),
+      append: vi.fn(async () => {
+        throw new WhiteboardRuntimeNoChangeError('whiteboard_empty');
+      }),
+    });
+    persistence.createClassroomBlackboardService.mockResolvedValue(service);
+    const { POST } = await loadRoute();
+
+    const res = await POST(postRequest({ stageId: 's1', sceneId: 'c1', op: 'clear' }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      elements: [{ id: 'keep' }],
+      lastSeq: 3,
+      persisted: true,
+    });
   });
 
   it('returns 409 when the op log keeps conflicting', async () => {

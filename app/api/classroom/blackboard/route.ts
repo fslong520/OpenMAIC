@@ -11,6 +11,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { RuntimeAppendConflictError } from '@openmaic/storage';
+import { WhiteboardRuntimeNoChangeError } from '@/lib/whiteboard/runtime/types';
 import { resolveRequestOwner } from '@/lib/server/identity/resolve';
 import { invalidOwnerCredentialResponse } from '@/lib/server/identity/with-owner';
 import {
@@ -116,6 +117,17 @@ export async function POST(req: NextRequest) {
     for (let attempt = 0; attempt < MAX_APPEND_ATTEMPTS; attempt += 1) {
       const state = await service.read(stageId);
       lastKnownSeq = state.lastSeq;
+      // Clearing an already-empty board is a no-op the model is told to
+      // make (bb_clear first), so answer idempotently instead of letting
+      // the runtime's no-change error turn into a 500 that blocks the
+      // client's persistence queue.
+      if (op === 'clear' && (state.whiteboard?.elements?.length ?? 0) === 0) {
+        return NextResponse.json({
+          elements: [],
+          lastSeq: state.lastSeq,
+          persisted: true,
+        });
+      }
       try {
         const appended = await service.append({
           stageId,
@@ -129,6 +141,16 @@ export async function POST(req: NextRequest) {
         });
       } catch (error) {
         if (error instanceof RuntimeAppendConflictError) continue;
+        if (op === 'clear' && error instanceof WhiteboardRuntimeNoChangeError) {
+          // A concurrent clear won the race: re-read and answer with the
+          // current state so clear stays idempotent.
+          const current = await service.read(stageId);
+          return NextResponse.json({
+            elements: current.whiteboard?.elements ?? [],
+            lastSeq: current.lastSeq,
+            persisted: true,
+          });
+        }
         throw error;
       }
     }

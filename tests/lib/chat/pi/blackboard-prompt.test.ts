@@ -76,6 +76,11 @@ describe('legacy child prompt blackboard rules', () => {
     expect(prompt).toContain('3-5 beats');
     expect(prompt).toContain('stroke-dashoffset');
     expect(prompt).toContain('fill="freeze"');
+    // label correctness: cumulative fractions via highlights, not per-part numerators
+    expect(prompt).toContain('label exactly ONE part 1/4');
+    expect(prompt).toContain('never give different single parts increasing numerators');
+    // no tool-call syntax in visible output
+    expect(prompt).toContain('tool-call syntax');
   });
 
   it('adds no blackboard obligations without bb tools', async () => {
