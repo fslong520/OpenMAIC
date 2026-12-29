@@ -144,17 +144,20 @@ export function mediaPosterArchivePath(index: number): string {
  */
 export async function collectAudioFiles(
   entries: readonly AssetManifestEntry[],
+  options: { resolveAssetBytes?: (ref: string) => Promise<Blob | null> } = {},
 ): Promise<CollectedAudio[]> {
   const collected = await mapWithConcurrency(entries, 6, async (entry, index) => {
     const audioId = entry.ref;
     // The pool answers first: after a stable-id regeneration whose mirror
     // write failed, the row holds the superseded narration. A ref whose bytes
     // resolve nowhere ships nothing; the caller marks it missing.
-    const blob = await resolveAudioBlob(audioId);
+    const blob = await resolveAudioBlob(audioId, options.resolveAssetBytes);
     // A row with no usable bytes -- an evicted row (empty blob, no pool
     // resolve) -- must not ship an empty audio file.
     if (!blob || blob.size === 0) return null;
-    const record = await db.audioFiles.get(audioId);
+    // A server runtime has no IndexedDB: a rejected read means "no row",
+    // the same answer an absent key gives in the browser.
+    const record = await db.audioFiles.get(audioId).catch(() => undefined);
     // The container the bytes actually are wins over the stored label, which
     // can be wrong (WAV recorded as mp3); an unrecognized payload keeps it.
     const sniffed = await sniffAudioBlob(blob);
@@ -191,6 +194,7 @@ export async function collectAudioFiles(
 export async function collectMediaFiles(
   stageId: string,
   entries: readonly AssetManifestEntry[],
+  options: { resolveAssetBytes?: (ref: string) => Promise<Blob | null> } = {},
 ): Promise<CollectedMedia[]> {
   const collected: CollectedMedia[] = [];
   for (const [index, entry] of entries.entries()) {
@@ -199,6 +203,7 @@ export async function collectMediaFiles(
     const blob = await resolveStoredBytes(ref, {
       record,
       fetchPolicy: { requireOk: false, requireNonEmpty: true },
+      ...(options.resolveAssetBytes ? { resolvePoolBytes: options.resolveAssetBytes } : {}),
     });
     // Referenced but with bytes nowhere (pending generation, pruned, failed):
     // the archive simply lacks the file, as it did when no row existed.
@@ -287,6 +292,7 @@ export function legacyAudioMediaIndexEntry(file: LegacyAudioBlob): MediaIndexEnt
 export async function collectLegacyAudioForExport(
   scenes: readonly Scene[],
   audioIdToPath: Map<string, string>,
+  options: { origin?: string; trustedOrigin?: string } = {},
 ): Promise<{
   audioUrlToPath: Map<string, string>;
   blobs: LegacyAudioBlob[];
@@ -328,7 +334,13 @@ export async function collectLegacyAudioForExport(
   const rescuedAudioOwnerCounts = new Map<string, number>();
   const fetched = await mapWithConcurrency([...uniqueLegacyUrls], 4, async (url) => {
     try {
-      const response = await fetchMediaUrl(url, 15_000);
+      const response =
+        options.origin || options.trustedOrigin
+          ? await fetchMediaUrl(url, 15_000, {
+              ...(options.origin ? { origin: options.origin } : {}),
+              ...(options.trustedOrigin ? { trustedOrigin: options.trustedOrigin } : {}),
+            })
+          : await fetchMediaUrl(url, 15_000);
       if (!response.ok) return { url, blob: null };
       const blob = await response.blob();
       // Zero-byte responses are not narration: skip the entry (the same

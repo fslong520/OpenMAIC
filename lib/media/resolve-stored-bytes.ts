@@ -46,6 +46,8 @@ export interface StoredBytesFetchPolicy {
 }
 
 export interface ResolveStoredBytesOptions {
+  /** Server-side pool standing in for the browser pool (owner-bound); absent in the browser. */
+  resolvePoolBytes?: (ref: string) => Promise<Blob | null>;
   /** Stage scope for the task lookup and the internal compatibility-row read. */
   readonly stageId?: string;
   /**
@@ -116,7 +118,18 @@ export async function resolveStoredBytes(
   // also as before, since that read did not exist until then.
   const suppliedRow = options.record && !options.record.error ? options.record : undefined;
 
-  const pooled = await pooledBytes(effectiveRef, gate, options);
+  if (options.resolvePoolBytes) {
+    try {
+      const served = await options.resolvePoolBytes(effectiveRef);
+      if (served && served.size > 0) return served;
+    } catch {
+      // The server resolver missing a ref falls through to the shared chain.
+    }
+  }
+  // The pool level routes through client-marked modules; a server caller
+  // that supplied its own resolver skips it (its miss falls to the row
+  // levels below, which are runtime-neutral on that path).
+  const pooled = options.resolvePoolBytes ? null : await pooledBytes(effectiveRef, gate, options);
   if (pooled) return pooled;
 
   const record = options.record

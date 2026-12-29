@@ -299,6 +299,13 @@ const SHIPPED: readonly (readonly [
     'ba27faf0947b7fcf3d2b4ab1e8fa5c0e0b38d9a2ff81aa5a07f22e8c1b6d5db4',
   ],
   [
+    'generation-runs',
+    8,
+    'run_usage',
+    true,
+    '2c20c783108b95e9aa3b59c3f81ebc5930212c856fa03cbeb2eb2d583a6c7a53',
+  ],
+  [
     'sandbox-environments',
     1,
     'baseline',
@@ -514,6 +521,20 @@ const SHIPPED: readonly (readonly [
     'sign-in-outcomes',
     true,
     'd47e3610f9b09b887fbf0d11ed6cb39f9254df599fb8a51d9a1ec5cd4d90988e',
+  ],
+  [
+    'blackboard-jobs',
+    1,
+    'baseline',
+    false,
+    '5a69151189a5fa235419eeca95403d056f6ad6b65a506f9a3d6f96aba8b92c60',
+  ],
+  [
+    'game-jobs',
+    1,
+    'baseline',
+    false,
+    '380df1b1bff9c5bc854b77e4696e1f4c7524741a7a9a7906c8050d74234ef8ad',
   ],
 ];
 

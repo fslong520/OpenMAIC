@@ -43,24 +43,62 @@ async function waitForRenderedMedia(url: string, maxWaitMs: number): Promise<voi
  * URL on every load/play tick (legacy asset conversion, exports) cannot spam
  * the proxy with a URL the upstream has permanently refused.
  */
-export function fetchMediaUrl(
+export async function fetchMediaUrl(
   url: string,
   timeoutMs: number,
-  options: { cache?: RequestCache; waitForRenderedMedia?: boolean } = {},
+  options: {
+    cache?: RequestCache;
+    waitForRenderedMedia?: boolean;
+    /** Parse base for relative URLs in a server export; never a trust anchor. */
+    origin?: string;
+    /** Configured trusted deployment origin (server only): the only origin a direct http(s) fetch may reach. */
+    trustedOrigin?: string;
+  } = {},
 ): Promise<Response> {
   const init = { signal: AbortSignal.timeout(timeoutMs) };
   const directInit: RequestInit = { ...init, ...(options.cache ? { cache: options.cache } : {}) };
-  if (url.startsWith('http://') || url.startsWith('https://')) {
-    const sameOrigin =
-      typeof location !== 'undefined' && new URL(url, location.href).origin === location.origin;
-    if (sameOrigin) {
-      return (
-        options.waitForRenderedMedia ? waitForRenderedMedia(url, 2_000) : Promise.resolve()
-      ).then(() => fetch(url, directInit));
+  const fetchDirect = (target: string) =>
+    (options.waitForRenderedMedia ? waitForRenderedMedia(url, 2_000) : Promise.resolve()).then(() =>
+      fetch(target, directInit),
+    );
+
+  if (!options.origin) {
+    // Browser semantics, unchanged: the literal http(s) check, `location` for
+    // same-origin, everything else fetched straight from the page.
+    if (url.startsWith('http://') || url.startsWith('https://')) {
+      const sameOrigin =
+        typeof location !== 'undefined' && new URL(url, location.href).origin === location.origin;
+      if (sameOrigin) return fetchDirect(url);
+      return fetchProxiedMediaUrl(url, init);
     }
-    return fetchProxiedMediaUrl(url, init);
+    return fetchDirect(url);
   }
-  return (options.waitForRenderedMedia ? waitForRenderedMedia(url, 2_000) : Promise.resolve()).then(
-    () => fetch(url, directInit),
-  );
+
+  // Server export: normalize FIRST. A literal startsWith check misses
+  // protocol-relative (`//evil`), extra slashes (`///evil`), uppercase schemes
+  // (`HTTP://evil`) and leading whitespace — each of which `new URL` resolves
+  // to an external absolute URL that a direct fetch would then reach without
+  // the proxy's SSRF guard.
+  let target: URL;
+  try {
+    target = new URL(url, options.origin);
+  } catch {
+    throw new TypeError(`Unparseable media URL: ${JSON.stringify(url)}`);
+  }
+  if (target.protocol === 'data:' || target.protocol === 'blob:') return fetchDirect(target.href);
+  if (target.protocol === 'http:' || target.protocol === 'https:') {
+    // Trust anchor: ONLY the configured trusted origin may be reached by a
+    // direct fetch. The request-derived origin above is a parse base, never
+    // a same-origin decision — a forged X-Forwarded-Host changes no answer.
+    if (options.trustedOrigin && target.origin === options.trustedOrigin) {
+      return fetchDirect(target.href);
+    }
+    // Everything else goes through the SSRF-guarded proxy (anchored to the
+    // trusted origin; unconfigured servers fail closed on the relative URL).
+    return fetchProxiedMediaUrl(target.href, init, {
+      trustedOrigin: options.trustedOrigin,
+    });
+  }
+  // file:/ftp:/any other scheme never reaches fetch.
+  throw new TypeError(`Unsupported media URL scheme: ${target.protocol}`);
 }

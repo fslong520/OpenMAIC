@@ -1,11 +1,3 @@
-'use client';
-
-import { setExportBusy, useExportBusy } from '@/lib/store/export-busy';
-import { useCallback } from 'react';
-import { saveAs } from 'file-saver';
-import { toast } from 'sonner';
-import { useStageStore } from '@/lib/store/stage';
-import { useI18n } from '@/lib/hooks/use-i18n';
 import {
   CLASSROOM_ZIP_FORMAT_VERSION,
   CLASSROOM_ZIP_EXTENSION,
@@ -27,7 +19,6 @@ import {
   collectLegacyAudioForExport,
   legacyAudioMediaIndexEntry,
 } from './classroom-zip-utils';
-import { createLogger } from '@/lib/logger';
 import { buildStageAssetManifest } from '@/lib/media/asset-manifest';
 import {
   inlineExportHtmlAssets,
@@ -36,11 +27,9 @@ import {
   type InlineReport,
 } from './inline-assets';
 import { createProxiedFetch } from './proxied-fetch';
-import { useExporterSdk } from './exporter-sdk-provider';
 import type { SceneContent, Scene, Stage } from '@/lib/types/stage';
 import { preparePBLScenesForDocumentPersistence } from '@/lib/pbl/v2/runtime/document-persistence';
 import { accessDocument, type DocumentMigrationDeps } from '@/lib/document-store';
-import { attachClassroomProjects } from '@/lib/pbl/v3/package-client';
 
 export async function inlineSceneContent(
   content: SceneContent,
@@ -53,8 +42,6 @@ export async function inlineSceneContent(
   const { html, report } = await inlineExportHtmlAssets(content.html, options, useSdk);
   return { content: { ...content, html }, report };
 }
-
-const log = createLogger('ExportClassroom');
 
 /**
  * One consistent export snapshot of a classroom: the portable manifest plus
@@ -80,6 +67,22 @@ export interface ClassroomExportSnapshot {
 
 /** What a snapshot collects; every payload is collected by default. */
 export interface ClassroomExportSnapshotOptions {
+  /**
+   * Server-side byte resolver standing in for the browser asset pool
+   * (owner-bound). Absent in the browser, which keeps the shared chain.
+   */
+  resolveAssetBytes?: (ref: string) => Promise<Blob | null>;
+  /**
+   * Scene preparation before persistence. Defaults to the browser's runtime
+   * sync + design-template strip; a server export passes a pure template
+   * transform, because the runtime sync needs a learner key only a browser
+   * has.
+   */
+  preparePBLScenes?: (stageId: string, scenes: readonly Scene[]) => Promise<Scene[]>;
+  /** Deployment origin for server-side fetches; absent in the browser. */
+  origin?: string;
+  /** Configured trusted origin (server only): the only origin a direct http(s) fetch may reach. */
+  trustedOrigin?: string;
   useExporterSdk?: boolean;
   /** Include runnable course templates; briefing-only formats omit private project resources. */
   pblProjects?: boolean;
@@ -151,9 +154,10 @@ export async function buildClassroomExportSnapshot(
   const inlineMedia = options.interactiveMedia !== false;
 
   // 1. Access the authoritative document and prepare the working scenes.
+  const preparePBLScenes = options.preparePBLScenes ?? preparePBLScenesForDocumentPersistence;
   const [freshDocument, documentScenes] = await Promise.all([
     accessDocument(stage.id, deps),
-    preparePBLScenesForDocumentPersistence(stage.id, scenes),
+    preparePBLScenes(stage.id, scenes),
   ]);
   const latestName = freshDocument.document?.stage.name || stage.name;
 
@@ -201,8 +205,12 @@ export async function buildClassroomExportSnapshot(
     : assetManifest.entries.filter((entry) => entry.kind === 'video');
 
   // 5. Collect referenced audio and generated media.
-  const audioFiles = includeAudio ? await collectAudioFiles(audioEntries) : [];
-  const mediaFiles = await collectMediaFiles(stage.id, mediaEntries);
+  const audioFiles = includeAudio
+    ? await collectAudioFiles(audioEntries, { resolveAssetBytes: options.resolveAssetBytes })
+    : [];
+  const mediaFiles = await collectMediaFiles(stage.id, mediaEntries, {
+    resolveAssetBytes: options.resolveAssetBytes,
+  });
   const posterOnlyVideos = includeVideoBytes
     ? []
     : await collectVideoPosters(stage.id, posterOnlyVideoEntries);
@@ -221,14 +229,21 @@ export async function buildClassroomExportSnapshot(
     blobs: legacyAudioBlobs,
     fullyRescuedAudioIds,
   } = includeAudio
-    ? await collectLegacyAudioForExport(exportScenes, audioIdToPath)
+    ? await collectLegacyAudioForExport(exportScenes, audioIdToPath, {
+        origin: options.origin,
+        trustedOrigin: options.trustedOrigin,
+      })
     : {
         audioUrlToPath: new Map<string, string>(),
         blobs: [],
         fullyRescuedAudioIds: new Set<string>(),
       };
 
-  const sharedFetcher = createAssetFetcher({ fetchImpl: createProxiedFetch() });
+  const sharedFetcher = createAssetFetcher({
+    fetchImpl: createProxiedFetch(
+      options.origin ? { origin: options.origin, trustedOrigin: options.trustedOrigin } : {},
+    ),
+  });
   const prepareSceneContent = async (sceneContent: SceneContent) => {
     const { content, report } = await inlineSceneContent(
       sceneContent,
@@ -349,7 +364,13 @@ export async function buildClassroomExportSnapshot(
   for (const video of posterOnlyVideos) {
     videoPosters.set(video.sourceRef, video.poster);
   }
-  if (options.pblProjects !== false) await attachClassroomProjects(stage.id, manifest, files);
+  if (options.pblProjects !== false) {
+    // Loaded on demand: package-client's chain reaches React/i18n, which the
+    // RSC route runtime cannot evaluate — a static import would crash every
+    // server-side export, not just the PBL branch that needs this.
+    const { attachClassroomProjects } = await import('@/lib/pbl/v3/package-client');
+    await attachClassroomProjects(stage.id, manifest, files);
+  }
 
   return {
     manifest,
@@ -399,61 +420,4 @@ async function buildLegacyClassroomZip({
     zip.file(path, blob);
   }
   return zip.generateAsync({ type: 'blob' });
-}
-
-export function useExportClassroom() {
-  const exporting = useExportBusy('classroomZip');
-  const useSdk = useExporterSdk();
-  const { t } = useI18n();
-
-  const exportClassroomZip = useCallback(async () => {
-    const { stage, scenes } = useStageStore.getState();
-    if (!stage?.id || scenes.length === 0) return;
-
-    setExportBusy('classroomZip', true);
-    const toastId = toast.loading(t('export.exporting'));
-
-    try {
-      const { zip, fileName, inlineFailures, missingAudioCount } = await buildClassroomExportZip(
-        stage,
-        scenes,
-        undefined,
-        useSdk,
-      );
-
-      saveAs(zip, fileName);
-
-      const partialCount = inlineFailures.length + missingAudioCount;
-      if (partialCount > 0) {
-        log.warn('Some referenced assets could not be bundled:', {
-          inlineFailures,
-          missingAudioCount,
-        });
-        const hosts = [
-          ...new Set(
-            inlineFailures.map((f) => {
-              try {
-                return new URL(f.url).host;
-              } catch {
-                return f.url;
-              }
-            }),
-          ),
-        ];
-        toast.warning(t('export.inlinePartial', { count: partialCount }), {
-          id: toastId,
-          description: hosts.length > 0 ? hosts.join(', ') : undefined,
-        });
-      } else {
-        toast.success(t('export.exportSuccess'), { id: toastId });
-      }
-    } catch (error) {
-      log.error('Classroom ZIP export failed:', error);
-      toast.error(t('export.exportFailed'), { id: toastId });
-    } finally {
-      setExportBusy('classroomZip', false);
-    }
-  }, [t, useSdk]);
-
-  return { exporting, exportClassroomZip };
 }

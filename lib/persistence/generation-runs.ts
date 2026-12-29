@@ -139,6 +139,14 @@ ALTER TABLE generation_run_commands ADD COLUMN IF NOT EXISTS request_hash TEXT;
 CREATE INDEX IF NOT EXISTS generation_run_commands_command_idx
   ON generation_run_commands (command_id)`;
 
+// Version 8 adds `usage`: the LLM tokens the run's executions have consumed,
+// written as an ABSOLUTE cumulative record (never a delta) by the run engine
+// at every commit that gives the lease up and at completion, so a run
+// executed again keeps adding to what its row already holds. Null for runs
+// that predate it or never called a model. See `lib/usage/collector`.
+const USAGE = `
+ALTER TABLE generation_runs ADD COLUMN IF NOT EXISTS usage JSONB`;
+
 const OWNER_NOTIFICATIONS = `
 CREATE TABLE IF NOT EXISTS owner_notifications (
   owner_id      TEXT NOT NULL,
@@ -165,6 +173,7 @@ export const GENERATION_RUN_MIGRATIONS: SchemaMigrationSet = {
     { version: 5, name: 'host_attributes', up: HOST_ATTRIBUTES },
     { version: 6, name: 'command_keys', up: COMMAND_KEYS },
     { version: 7, name: 'owner_notifications', up: OWNER_NOTIFICATIONS },
+    { version: 8, name: 'run_usage', up: USAGE },
   ],
 };
 

@@ -231,7 +231,18 @@ function syntheticProxyError(status: number): Response {
  * 5xx (e.g. the legacy converter) make exactly the same decision they would
  * have made for the original response.
  */
-export async function fetchProxiedMediaUrl(url: string, init?: RequestInit): Promise<Response> {
+export async function fetchProxiedMediaUrl(
+  url: string,
+  init?: RequestInit,
+  /**
+   * Trusted deployment origin for the proxy endpoint. Browsers omit it and
+   * post same-origin relatively; a server export passes only the configured
+   * trusted origin — never a request-header-derived one — so an unconfigured
+   * server fails closed (Node cannot fetch a relative URL) instead of
+   * posting to a spoofed host.
+   */
+  options: { trustedOrigin?: string } = {},
+): Promise<Response> {
   const permanent = proxyMediaPermanentStatus(url);
   if (permanent !== undefined) return syntheticProxyError(permanent);
   if (isProxyMediaTransientBlocked(url)) return syntheticProxyError(502);
@@ -240,7 +251,7 @@ export async function fetchProxiedMediaUrl(url: string, init?: RequestInit): Pro
   let entry = inFlightRequests.get(url);
   if (!entry) {
     const controller = new AbortController();
-    const promise = performProxiedFetch(url, controller);
+    const promise = performProxiedFetch(url, controller, options.trustedOrigin);
     const fresh: InFlightEntry = { promise, controller, consumers: 0, settled: false };
     // Flip `settled` as soon as the shared request settles and remember its
     // result, so the teardown never aborts a request that already produced
@@ -326,15 +337,22 @@ function waitForCaller<T>(promise: Promise<T>, signal?: AbortSignal | null): Pro
 async function performProxiedFetch(
   url: string,
   controller: AbortController,
+  trustedOrigin?: string,
 ): Promise<SharedMediaResult> {
   let response: Response;
   try {
-    response = await fetch('/api/proxy-media', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url }),
-      signal: controller.signal,
-    });
+    // A browser posts to its own origin implicitly; a server runtime posts to
+    // the CONFIGURED trusted origin only — a request-header origin must never
+    // anchor this call, or a forged Host would aim the request elsewhere.
+    response = await fetch(
+      trustedOrigin ? new URL('/api/proxy-media', trustedOrigin).href : '/api/proxy-media',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url }),
+        signal: controller.signal,
+      },
+    );
   } catch (error) {
     // An AbortError here means the INTERNAL controller was aborted: either a
     // caller-driven cancellation while the fetch still serves someone, or the

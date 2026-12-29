@@ -550,6 +550,16 @@ export interface StandaloneHtmlExportOptions extends StandaloneMediaDeps {
   classroomUrl?: string;
   /** Document-store dependencies, forwarded to the snapshot. */
   documentDeps?: DocumentMigrationDeps;
+  /** Server-side asset resolver, forwarded to the snapshot (browser leaves it absent). */
+  resolveAssetBytes?: (ref: string) => Promise<Blob | null>;
+  /** Pure PBL scene preparation for a server export; absent in the browser (runtime sync). */
+  preparePBLScenes?: (stageId: string, scenes: readonly Scene[]) => Promise<Scene[]>;
+  /** Deployment origin for server-side fetches; absent in the browser. */
+  origin?: string;
+  /** Configured trusted origin (server only): the direct-fetch trust anchor. */
+  trustedOrigin?: string;
+  /** Package PBL v3 project resources; defaults to false (the standalone page never carries them). */
+  pblProjects?: boolean;
   /** Loads a precompiled player asset by its public path. */
   fetchAsset?: (path: string) => Promise<string>;
   /** Size ceiling of the single file; defaults to {@link STANDALONE_HTML_MAX_BYTES}. */
@@ -645,12 +655,16 @@ export async function buildStandaloneHtmlExport(
   // collected (or counted as missing) either; without narration, interactive
   // pages do not fetch their clips.
   const snapshot = await buildClassroomExportSnapshot(stage, scenes, options.documentDeps, {
-    pblProjects: false,
+    pblProjects: options.pblProjects ?? false,
     audio: includeNarration,
     videoBytes: includeNarration,
     audioElements: false,
     interactiveMedia: includeNarration,
     useExporterSdk: options.useExporterSdk,
+    resolveAssetBytes: options.resolveAssetBytes,
+    preparePBLScenes: options.preparePBLScenes,
+    origin: options.origin,
+    trustedOrigin: options.trustedOrigin,
   });
   const bytes = await collectStandaloneMediaBytes(snapshot, options, {
     playbackMedia: includeNarration,

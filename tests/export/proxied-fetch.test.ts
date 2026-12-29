@@ -52,6 +52,47 @@ describe('createProxiedFetch', () => {
     expect(spy).toHaveBeenCalledWith('/api/proxy-media', expect.anything());
   });
 
+  it('never direct-fetches a forged origin when no trusted origin is configured', async () => {
+    const spy = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) => new Response('BYTES'),
+    );
+    vi.stubGlobal('fetch', spy);
+
+    await createProxiedFetch({ origin: 'http://127.0.0.1:1' })('/vendor/interactive/x.js');
+
+    const targets = spy.mock.calls.map(([input]) => String(input));
+    expect(targets.some((t) => t.includes('127.0.0.1:1'))).toBe(false);
+    expect(targets).toContain('/api/proxy-media');
+  });
+
+  it('routes a forged-origin interactive asset to the proxy even when a trusted origin exists', async () => {
+    const spy = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) => new Response('BYTES'),
+    );
+    vi.stubGlobal('fetch', spy);
+
+    await createProxiedFetch({
+      origin: 'http://127.0.0.1:1',
+      trustedOrigin: 'http://app.local',
+    })('http://127.0.0.1:1/vendor/interactive/x.js');
+
+    const targets = spy.mock.calls.map(([input]) => String(input));
+    expect(targets.some((t) => t.includes('127.0.0.1:1'))).toBe(false);
+    expect(targets.some((t) => t.endsWith('/api/proxy-media'))).toBe(true);
+  });
+
+  it('direct-fetches an interactive asset under the configured trusted origin', async () => {
+    const spy = vi.fn(async () => new Response('BYTES'));
+    vi.stubGlobal('fetch', spy);
+
+    await createProxiedFetch({
+      origin: 'http://app.local',
+      trustedOrigin: 'http://app.local',
+    })('/vendor/interactive/x.js');
+
+    expect(spy).toHaveBeenCalledWith('http://app.local/vendor/interactive/x.js', undefined);
+  });
+
   it('handles URL objects', async () => {
     const spy = vi.fn(async () => new Response('', { status: 200 }));
     vi.stubGlobal('fetch', spy);

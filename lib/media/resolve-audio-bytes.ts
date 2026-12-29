@@ -18,10 +18,31 @@ const COMPATIBILITY_AUDIO_FETCH_TIMEOUT_MS = 15_000;
  * evicted can still carry a CDN `ossKey`; fetch that final source so playback
  * and every export surface agree that the narration exists.
  */
-export async function resolveAudioBlob(audioId: string): Promise<Blob | null> {
-  const pooled = await pooledAudioBlob(audioId);
+export async function resolveAudioBlob(
+  audioId: string,
+  /**
+   * Server-side pool standing in for the browser asset pool (an owner-bound
+   * resolver). Absent in the browser, which keeps the shared chain exactly
+   * as it was.
+   */
+  resolvePoolBytes?: (assetId: string) => Promise<Blob | null>,
+): Promise<Blob | null> {
+  if (resolvePoolBytes) {
+    try {
+      const served = await resolvePoolBytes(audioId);
+      if (served && served.size > 0) return served;
+    } catch {
+      // The server resolver missing a ref falls through to the shared chain.
+    }
+  }
+  // The browser pool routes through client-marked modules; a server caller
+  // that supplied its own resolver never enters it (its miss falls to the
+  // row/ossKey levels below, which are runtime-neutral).
+  const pooled = resolvePoolBytes ? null : await pooledAudioBlob(audioId);
   if (pooled) return pooled;
-  const record = await db.audioFiles.get(audioId);
+  // A server runtime has no IndexedDB: a rejected read means "no row", the
+  // same answer an absent key gives in the browser.
+  const record = await db.audioFiles.get(audioId).catch(() => undefined);
   const bytes = record?.blob;
   if (bytes && bytes.size > 0) return bytes;
   if (!record?.ossKey) return null;

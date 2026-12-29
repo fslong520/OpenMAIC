@@ -11,7 +11,7 @@ vi.mock('@/lib/hooks/use-theme', () => ({
 vi.mock('@/lib/export/use-export-pptx', () => ({
   useExportPPTX: () => ({ exporting: false, exportPPTX: vi.fn(), exportResourcePack: vi.fn() }),
 }));
-vi.mock('@/lib/export/use-export-classroom', () => ({
+vi.mock('@/lib/export/use-export-classroom-hook', () => ({
   useExportClassroom: () => ({ exporting: false, exportClassroomZip: vi.fn() }),
 }));
 vi.mock('@/lib/export/use-export-html', () => ({
