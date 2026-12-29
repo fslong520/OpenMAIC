@@ -140,3 +140,94 @@ describe('well-formedness (real XML parser)', () => {
     expect(validateSvgDocument(ok)).toBeNull();
   });
 });
+
+describe('validateSvgDocument against smuggling probes', () => {
+  const root =
+    'xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 563" width="1000" height="563"';
+
+  it('rejects a prefixed script bound to the SVG namespace', () => {
+    const doc = withRoot(
+      root,
+      '<s:script xmlns:s="http://www.w3.org/2000/svg">alert(1)</s:script>',
+    );
+    expect(validateSvgDocument(doc)).toMatch(/script/);
+  });
+
+  it('rejects an entity-encoded javascript: URL the raw string check cannot see', () => {
+    const doc = withRoot(root, '<a href="&#106;avascript:alert(1)">x</a>');
+    expect(validateSvgDocument(doc)).toMatch(/javascript:/);
+  });
+
+  it('rejects a protocol-relative external reference on <use>', () => {
+    const doc = withRoot(root, '<use href="//evil.example/x.svg#a"/>');
+    expect(validateSvgDocument(doc)).toMatch(/#fragment/);
+  });
+
+  it('rejects a foreign-namespace element and an external url() hidden behind entities', () => {
+    expect(
+      validateSvgDocument(withRoot(root, '<x:box xmlns:x="urn:smuggle"><p/></x:box>')),
+    ).toMatch(/outside the SVG namespace/);
+    expect(
+      validateSvgDocument(
+        withRoot(root, '<rect style="background:url&#40;//evil.example/x&#41;"/>'),
+      ),
+    ).toMatch(/url\(#id\)/);
+  });
+
+  it('still accepts SMIL beats, internal url(#id) and <use href="#id">', () => {
+    const doc = withRoot(
+      root,
+      '<defs><linearGradient id="g"/></defs>' +
+        '<rect fill="url(#g)" style="fill:url(#g)">' +
+        '<animate attributeName="opacity" from="0" to="1" dur="1s" begin="0s" fill="freeze"/></rect>' +
+        '<use href="#g"/>',
+    );
+    expect(validateSvgDocument(doc)).toBeNull();
+  });
+});
+
+describe('validateSvgDocument against the second-round probes', () => {
+  const root =
+    'xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 563" width="1000" height="563"';
+
+  it('rejects a prefixed foreignObject (localName matching, not raw text)', () => {
+    const doc = withRoot(
+      root,
+      '<s:foreignObject xmlns:s="http://www.w3.org/2000/svg"><div/></s:foreignObject>',
+    );
+    expect(validateSvgDocument(doc)).toMatch(/foreignobject/);
+  });
+
+  it('rejects @import hidden behind a CSS escape inside a <style> element', () => {
+    const doc = withRoot(root, '<style>@\\69mport "//evil.example/x.css";</style>');
+    expect(validateSvgDocument(doc)).toMatch(/@import/);
+  });
+
+  it('rejects an xml:base that would re-base the #fragment references', () => {
+    const doc = `<svg ${root} xml:base="//evil.example/"><rect x="0" y="0" width="10" height="10"/></svg>`;
+    expect(validateSvgDocument(doc)).toMatch(/xml:base/);
+  });
+
+  it('still accepts a style element with internal references and keyframes', () => {
+    const doc = withRoot(root, '<style>.beat{fill:url(#g);animation:in .4s forwards}</style>');
+    expect(validateSvgDocument(doc)).toBeNull();
+  });
+});
+
+describe('validateSvgDocument against escaped style attributes', () => {
+  const root =
+    'xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 563" width="1000" height="563"';
+
+  it('rejects an external url() hidden behind a CSS escape in a style attribute', () => {
+    const doc = withRoot(
+      root,
+      '<rect x="0" y="0" width="10" height="10" style="fill:u\\72l(//evil.example/x)"/>',
+    );
+    expect(validateSvgDocument(doc)).toMatch(/url\(#id\)/);
+  });
+
+  it('accepts a style attribute with an internal url(#id)', () => {
+    const doc = withRoot(root, '<rect x="0" y="0" width="10" height="10" style="fill:url(#g)"/>');
+    expect(validateSvgDocument(doc)).toBeNull();
+  });
+});

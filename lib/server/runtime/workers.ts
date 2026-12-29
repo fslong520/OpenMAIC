@@ -14,6 +14,8 @@ export interface BackgroundWorkers {
   stopAgentEventNotifyBus?: () => Promise<void>;
   generationRunner?: Schedule;
   renderQueueRunner?: Schedule;
+  blackboardJobRunner?: import('@/lib/server/blackboard-jobs/runner').BlackboardJobRunnerHandle;
+  gameJobRunner?: import('@/lib/server/game-jobs/runner').GameJobRunnerHandle;
   materialExtractor?: Schedule;
 }
 
@@ -67,6 +69,30 @@ export async function startBackgroundWorkers(
   } catch (error) {
     if (required) throw error;
     console.error('[instrumentation] Render queue runner startup failed', error);
+  }
+  try {
+    // The interactive blackboard queue: only where server persistence exists,
+    // its table is provisioned by the first scan.
+    const { isServerPersistenceConfigured } = await import('@/lib/config/feature-flags');
+    if (isServerPersistenceConfigured()) {
+      const { startBlackboardJobRunner } = await import('@/lib/server/blackboard-jobs/runner');
+      workers.blackboardJobRunner = startBlackboardJobRunner();
+    }
+  } catch (error) {
+    if (required) throw error;
+    console.error('[instrumentation] Blackboard job runner startup failed', error);
+  }
+  try {
+    // The interactive game queue: only where server persistence exists, its
+    // table is provisioned by the first scan.
+    const { isServerPersistenceConfigured } = await import('@/lib/config/feature-flags');
+    if (isServerPersistenceConfigured()) {
+      const { startGameJobRunner } = await import('@/lib/server/game-jobs/runner');
+      workers.gameJobRunner = startGameJobRunner();
+    }
+  } catch (error) {
+    if (required) throw error;
+    console.error('[instrumentation] Game job runner startup failed', error);
   }
   try {
     // Uploaded materials are extracted in the background from their upload

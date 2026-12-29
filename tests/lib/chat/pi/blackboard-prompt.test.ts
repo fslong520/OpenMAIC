@@ -77,8 +77,65 @@ describe('legacy child prompt blackboard rules', () => {
     expect(prompt).toContain('stroke-dashoffset');
     expect(prompt).toContain('fill="freeze"');
     // label correctness: cumulative fractions via highlights, not per-part numerators
-    expect(prompt).toContain('label exactly ONE part 1/4');
+    expect(prompt).toContain('label exactly ONE part with a stacked fraction');
     expect(prompt).toContain('never give different single parts increasing numerators');
+    // subject identification and per-subject conventions
+    expect(prompt).toContain('identify the subject of the explanation');
+    expect(prompt).toContain('history-geography / computer science / general');
+    expect(prompt).toContain('vectors as arrows');
+    expect(prompt).toContain('reaction arrows');
+    // stacked fractions: rule + concrete SVG pattern, no inline slashes
+    expect(prompt).toContain('fractions MUST be stacked');
+    expect(prompt).toContain('y="Y-18"');
+    expect(prompt).toContain('x1="X-24"');
+    expect(prompt).toContain('x2="X+24"');
+    expect(prompt).toContain('y="Y+34"');
+    expect(prompt).toContain('text-anchor="middle"');
+    // chalk-white ink: the board renders as <img>, currentColor would be black
+    expect(prompt).toContain('stroke="#f5f2e8"');
+    expect(prompt).toContain('fill="#f5f2e8"');
+    expect(prompt).not.toContain('stroke="currentColor"');
+    // colour and contrast: palette kept, usage constrained
+    expect(prompt).toContain('Colour and contrast');
+    expect(prompt).toContain('Colour and contrast (hard rules)');
+    expect(prompt).toContain('default ink for ALL small body text');
+    expect(prompt).toContain('never for small text');
+    expect(prompt).toContain('only for graphic error marks and outlines, never as a text color');
+    expect(prompt).toContain('only one highlighted part may use #ffd166 with fill-opacity <= 0.45');
+    expect(prompt).toContain('emphasis yellow #ffd166');
+    expect(prompt).toContain('secondary #7fd4f0');
+    expect(prompt).toContain('error #ff8a8a');
+    expect(prompt).toContain('muted #a9c3b6');
+    expect(prompt).toContain('fill-opacity <= 0.35');
+    expect(prompt).toContain('fill-opacity <= 0.45');
+    expect(prompt).toContain('>=7:1');
+    expect(prompt).toContain('>=4.5:1');
+    expect(prompt).toContain(
+      'Never stack white lines, white text or yellow text on bright yellow/orange solid fills',
+    );
+    expect(prompt).toContain('never on top of a filled graphic');
+    expect(prompt).toContain('Equations and operators share ONE baseline');
+    expect(prompt).toContain('strictly equal in size');
+    expect(prompt).toContain('including the title');
+    expect(prompt).toContain('exactly N parts');
+    expect(prompt).toContain('not 8');
+    // Chinese textbook notation: copyable <g> template with a visible bar
+    expect(prompt).toContain('Chinese primary/secondary school math textbook notation');
+    expect(prompt).toContain('中小学数学教材规范写法');
+    expect(prompt).toContain('<g font-size="44"');
+    expect(prompt).toContain('VISIBLE horizontal');
+    expect(prompt).toContain('stroke-width="4"');
+    expect(prompt).toContain('stroke-width >= 3 (the template below uses 4)');
+    expect(prompt).toContain(
+      'no slash fraction in any form: /, the full-width ／ or the fraction slash ⁄',
+    );
+    // no slash or Unicode fraction glyphs anywhere, title included
+    expect(prompt).toContain('after 写作 comes the complete stacked fraction');
+    expect(prompt).toContain('four 90° sectors');
+    expect(prompt).toContain('common single-codepoint Unicode fraction characters');
+    expect(prompt).toContain('¼½¾⅐⅑⅒⅓⅔⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞⅟↉⁄');
+    expect(prompt).not.toContain('取1份是1/4');
+    expect(prompt).not.toContain('每份是1/4');
     // no tool-call syntax in visible output
     expect(prompt).toContain('tool-call syntax');
     // zoning layout rules: graphic-only left, text-only right, one bottom line
