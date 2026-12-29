@@ -165,11 +165,16 @@ export type CreateGameJobInput = { ownerId: string; requirement: string };
 export async function createGameJob(
   input: CreateGameJobInput,
 ): Promise<{ id: string } | { refused: 'active_limit' }> {
-  const { pool, withTransaction } = await gameJobsPersistence();
-  await pool.query(
-    `SELECT pg_advisory_xact_lock(hashtextextended('openmaic-game-jobs-admission', 0))`,
-  );
+  const { withTransaction } = await gameJobsPersistence();
+  // The lock belongs to the transaction that counts and inserts: one taken on
+  // the pool commits the moment its own statement does, so the count below
+  // would run unlocked and two simultaneous submissions could both take the
+  // last slot. Holding it for the whole transaction is what makes the count
+  // and the insert one atomic admission.
   return withTransaction(async (tx) => {
+    await tx.query(
+      `SELECT pg_advisory_xact_lock(hashtextextended('openmaic-game-jobs-admission', 0))`,
+    );
     const count = await tx.query(
       `SELECT count(*)::int AS active FROM game_jobs
         WHERE owner_id = $1::text AND status IN ('queued','running')`,
@@ -205,8 +210,11 @@ export interface GameJobClaimOptions {
 
 /**
  * The oldest claimable job for this worker. A row another worker holds a
- * live lease on is skipped; the update fences on the lease generation it
- * just claimed, so a stale worker's later write cannot land.
+ * live lease on is skipped, while one a dead process left `running` with a
+ * stale lease is claimed again — otherwise the job would wait for a status
+ * change that never comes; the attempt limit then fails it instead of
+ * circling forever. The update fences on the lease generation it just
+ * claimed, so a stale worker's later write cannot land.
  *
  * The `FOR UPDATE SKIP LOCKED` selection and the update that takes the job
  * run inside one transaction: two workers cannot both take the row the lock
@@ -224,7 +232,8 @@ export async function claimGameJob(
     const locked = await tx.query<{ id: string }>(
       `SELECT id FROM game_jobs
         WHERE status = 'queued'
-          AND (lease_heartbeat_at IS NULL OR lease_heartbeat_at < $1)
+           OR (status = 'running'
+               AND (lease_worker_id IS NULL OR lease_heartbeat_at < $1))
         ORDER BY created_at
         FOR UPDATE SKIP LOCKED
         LIMIT 1`,

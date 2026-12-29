@@ -4,7 +4,20 @@
  * off one job) and the runner contract (fake deps — crash guard, lease loss,
  * failure recording, shutdown hand-back).
  */
-import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+import { randomUUID } from 'node:crypto';
+
+import { Pool } from 'pg';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from 'vitest';
 
 import type { GameJobDeps } from '@/lib/server/game-jobs/runner';
 
@@ -87,6 +100,10 @@ describe('game job store', () => {
     expect(select.text).toContain('FOR UPDATE SKIP LOCKED');
     expect(select.text).toContain("status = 'queued'");
     expect(select.text).toContain('lease_heartbeat_at < $1');
+    // A row a dead process left `running` with a stale lease is claimable
+    // too; one whose lease is still beating is not.
+    expect(select.text).toContain("status = 'running'");
+    expect(select.text).toContain('lease_worker_id IS NULL');
     expect(select.params).toEqual([expect.any(Number)]);
 
     const update = mocks.queries[1];
@@ -370,5 +387,135 @@ describe('game job runner', () => {
     expect(outcome).toBe('lost');
     expect(deps.succeed).not.toHaveBeenCalled();
     expect(deps.fail).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * The two halves a fake pool cannot show: a lease whose owner died, and two
+ * submissions racing for the last slot. Both need real connections, so this
+ * block runs only against the contract database and unmocks the persistence
+ * layer the unit tests fake above.
+ */
+describe.skipIf(!process.env.PG_CONTRACT_URL)('game jobs on PostgreSQL', () => {
+  const contractUrl = process.env.PG_CONTRACT_URL;
+  const TEST_SCHEMA = `openmaic_game_jobs_${randomUUID().replaceAll('-', '')}`;
+  let admin: Pool;
+  let databaseUrl: string;
+  let store: typeof import('@/lib/server/game-jobs/store');
+  let runner: typeof import('@/lib/server/game-jobs/runner');
+
+  beforeAll(async () => {
+    const url = new URL(contractUrl!);
+    url.searchParams.set('options', `-c search_path=${TEST_SCHEMA}`);
+    databaseUrl = url.href;
+    admin = new Pool({ connectionString: contractUrl!, options: `-c search_path=${TEST_SCHEMA}` });
+    await admin.query(`CREATE SCHEMA ${TEST_SCHEMA}`);
+
+    vi.doUnmock('@/lib/persistence/server-provider');
+    vi.doUnmock('@/lib/persistence/schema-bootstrap-lock');
+    vi.doUnmock('@/lib/persistence/game-jobs');
+    vi.resetModules();
+    vi.stubEnv('DATABASE_URL', databaseUrl);
+    vi.stubEnv('ASSET_S3_BUCKET', '');
+    store = await import('@/lib/server/game-jobs/store');
+    runner = await import('@/lib/server/game-jobs/runner');
+    // Provision `game_jobs` in this schema before anything claims from it.
+    await store.gameJobsPersistence();
+  });
+
+  afterAll(async () => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+    try {
+      await admin.query(`DROP SCHEMA ${TEST_SCHEMA} CASCADE`);
+    } finally {
+      await admin.end();
+    }
+  });
+
+  beforeEach(async () => {
+    // Every test starts from an empty queue: `claimGameJob` has no owner
+    // filter, so a leftover row would decide the next claim.
+    await admin.query('DELETE FROM game_jobs');
+    vi.stubEnv('DATABASE_URL', databaseUrl);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  async function insertStaleRunning(ownerId: string, attempt: number): Promise<string> {
+    const id = randomUUID();
+    await admin.query(
+      `INSERT INTO game_jobs (id, owner_id, requirement, status, attempt, lease_generation,
+                              lease_worker_id, lease_heartbeat_at, created_at, started_at)
+       VALUES ($1, $2, 'a game for quadratics', 'running', $3, 1, 'crashed-worker', $4, now(), now())`,
+      [id, ownerId, attempt, Date.now() - 60_000],
+    );
+    return id;
+  }
+
+  it('reclaims the row a crashed worker left running, and only once', async () => {
+    const ownerId = `owner-${randomUUID()}`;
+    const jobId = await insertStaleRunning(ownerId, 1);
+
+    const claim = await store.claimGameJob('worker-2', { leaseTtlMs: 30_000 });
+    expect(claim).toMatchObject({
+      job: { id: jobId, status: 'running', attempt: 2, leaseGeneration: 2 },
+      lease: { jobId, workerId: 'worker-2', generation: 2 },
+    });
+    // The reclaimed lease beats now, so a second worker gets nothing.
+    expect(await store.claimGameJob('worker-3', { leaseTtlMs: 30_000 })).toBeNull();
+
+    // A running row whose lease is still beating is nobody's to take.
+    await admin.query(
+      `INSERT INTO game_jobs (id, owner_id, requirement, status, attempt, lease_generation,
+                              lease_worker_id, lease_heartbeat_at, created_at, started_at)
+       VALUES ($1, $2, 'a live game', 'running', 1, 1, 'healthy-worker', $3, now(), now())`,
+      [randomUUID(), `owner-${randomUUID()}`, Date.now()],
+    );
+    expect(await store.claimGameJob('worker-4', { leaseTtlMs: 30_000 })).toBeNull();
+  });
+
+  it('fails a reclaimed row that has spent every allowed attempt', async () => {
+    const ownerId = `owner-${randomUUID()}`;
+    await insertStaleRunning(ownerId, runner.GAME_JOB_MAX_ATTEMPTS);
+
+    const claim = await store.claimGameJob('worker-2', { leaseTtlMs: 30_000 });
+    if (!claim) throw new Error('the stale row was not claimable');
+    expect(claim.job.attempt).toBe(runner.GAME_JOB_MAX_ATTEMPTS + 1);
+
+    const deps = fakeDeps();
+    await expect(runner.executeClaimedGameJob(claim, deps)).resolves.toBe('failed');
+    expect(deps.generate).not.toHaveBeenCalled();
+    expect(deps.fail).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ code: 'worker_crashed' }),
+    );
+  });
+
+  it('refuses the second of two submissions racing for the last slot', async () => {
+    vi.stubEnv('GAME_MAX_ACTIVE_JOBS_PER_OWNER', '1');
+    const ownerId = `owner-${randomUUID()}`;
+
+    // Hold the admission lock from a third connection so both submissions are
+    // in flight at once; releasing it is what lets them race.
+    const holder = await admin.connect();
+    await holder.query('BEGIN');
+    await holder.query(
+      `SELECT pg_advisory_xact_lock(hashtextextended('openmaic-game-jobs-admission', 0))`,
+    );
+    const racing = Promise.all([
+      store.createGameJob({ ownerId, requirement: 'first' }),
+      store.createGameJob({ ownerId, requirement: 'second' }),
+    ]);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    await holder.query('COMMIT');
+    holder.release();
+
+    const results = await racing;
+    expect(results.filter((result) => 'id' in result)).toHaveLength(1);
+    expect(results.filter((result) => 'refused' in result)).toHaveLength(1);
+    expect(await store.countActiveGameJobs(ownerId)).toBe(1);
   });
 });
