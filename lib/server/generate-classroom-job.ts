@@ -4,8 +4,10 @@
  *
  * A submission starts a run with what the browser's defaults would choose for
  * a requirement alone: course-specific agents (the built-in ones when that
- * step fails), no interactive or task-engine mode, and the outline confirmed
- * by the run itself (`outlineReview: "auto"`). The job id is the run id, and a
+ * step fails), interactive mode on (the classroom is the interactive
+ * experience; `interactive: false` in the body turns it off), no task-engine
+ * mode, and the outline confirmed by the run itself (`outlineReview: "auto"`).
+ * The job id is the run id, and a
  * poll maps the run onto the job contract earlier releases answered with:
  *
  * | run state                                    | job `status` |
@@ -40,6 +42,7 @@ import {
 } from '@/lib/server/model-config/runtime';
 import { LLM_STAGES, type LlmStage } from '@/lib/server/model-routes';
 import { resolveModel } from '@/lib/server/resolve-model';
+import { usageSummary } from '@/lib/usage/collector';
 
 export const CLASSROOM_JOB_POLL_INTERVAL_MS = 5000;
 
@@ -51,11 +54,16 @@ export type ParsedClassroomJobBody =
   | { ok: false; code: 'INVALID_REQUEST' | 'MISSING_REQUIRED_FIELD'; message: string };
 
 /**
- * The request body is `{ requirement, materialIds? }`. Optional capabilities
- * are not request fields (they follow the server's model configuration), and
- * other unknown fields are ignored, the run's own options included. The one
- * removed field that is refused rather than ignored is `pdfContent`: ignoring
- * it would silently generate without the caller's document.
+ * The request body is `{ requirement, materialIds?, interactive? }`.
+ * `interactive` is the one run option this API takes: it defaults to true
+ * (a classroom is the interactive experience) and only an explicit
+ * `interactive: false` turns interactive mode off; any other value is
+ * refused by `parseRunInput` as `interactive must be a boolean`. Optional
+ * capabilities are not request fields (they follow the server's model
+ * configuration), and other unknown fields are ignored, the run's own
+ * options included. The one removed field that is refused rather than
+ * ignored is `pdfContent`: ignoring it would silently generate without the
+ * caller's document.
  */
 export function parseClassroomJobBody(raw: unknown): ParsedClassroomJobBody {
   const body = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
@@ -69,9 +77,22 @@ export function parseClassroomJobBody(raw: unknown): ParsedClassroomJobBody {
       message: 'Missing required field: requirement',
     };
   }
+  const interactive = body.interactive !== undefined ? body.interactive : true;
+  // A non-boolean `interactive` is this body's own mistake and is refused
+  // here rather than by `parseRunInput`: that function answers an unknown
+  // value with its generic parse failure, and the caller of this API is
+  // told `interactive must be a boolean` — the same INVALID_REQUEST shape
+  // as every other 400 in this route, without reaching the run's own input.
+  if (typeof interactive !== 'boolean') {
+    return { ok: false, code: 'INVALID_REQUEST', message: 'interactive must be a boolean' };
+  }
   const parsed = parseRunInput({
     requirement: body.requirement,
     ...(body.materialIds !== undefined ? { materialIds: body.materialIds } : {}),
+    // Interactive mode is on unless the caller says otherwise; `undefined`
+    // must not reach `parseRunInput`, whose own default is off for the
+    // browser's run API.
+    interactive,
     outlineReview: 'auto',
   });
   if (!parsed.ok) return { ok: false, code: 'INVALID_REQUEST', message: parsed.message };
@@ -284,12 +305,16 @@ export function classroomJobView(
           result: {
             classroomId: run.stageId,
             url: `${origin}/classroom/${run.stageId}`,
+            /** Standalone-HTML download built on demand by the owner's request. */
+            htmlUrl: `${origin}/api/generate-classroom/${run.id}/html`,
             scenesCount: run.progress.scenesCompleted,
             ...(warning ? { warning } : {}),
           },
         }
       : {}),
     ...(error ? { error } : {}),
+    /** Cumulative model usage of the run behind the job (zeros when it never called a model). */
+    usage: usageSummary(run.usage),
     /** A failed job whose run is paused: a step Retry resumes it. */
     retryable: run.state === 'paused',
     done: status === 'succeeded' || status === 'failed',

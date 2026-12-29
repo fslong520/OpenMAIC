@@ -76,6 +76,8 @@ import {
 } from '@/lib/server/generation-run-hooks/runtime';
 import type { GeneratedAgentConfig, Scene, Stage } from '@/lib/types/stage';
 import { lazyBoundedMap } from '@/lib/utils/concurrency';
+import { addUsage, withUsageMeter } from '@/lib/usage/collector';
+import type { NormalizedUsage } from '@/lib/usage/normalize';
 
 import {
   appendRunScene,
@@ -397,9 +399,27 @@ export async function executeGenerationRun(
   });
 }
 
+/**
+ * Execute one claimed run with a usage meter active on its whole execution:
+ * every `callLLM` / `streamLLM` attempt inside feeds the meter (see
+ * `lib/usage/collector`), and each commit below stores the ABSOLUTE total —
+ * what the run's row already held from earlier executions plus what this one
+ * collected — so a run resumed later keeps accumulating instead of resetting.
+ */
 async function executeClaimedRun(
   claim: ClaimedRun,
   options: ExecuteRunOptions,
+): Promise<RunExecutionOutcome> {
+  const carried = claim.run.usage ?? null;
+  return withUsageMeter((meter) =>
+    executeClaimedRunWithUsage(claim, options, () => addUsage(carried, meter.snapshot())),
+  );
+}
+
+async function executeClaimedRunWithUsage(
+  claim: ClaimedRun,
+  options: ExecuteRunOptions,
+  absoluteUsage: () => NormalizedUsage,
 ): Promise<RunExecutionOutcome> {
   const { lease } = claim;
   const { services, signal } = options;
@@ -413,7 +433,13 @@ async function executeClaimedRun(
   const output = <T>(stepId: string) => steps.get(stepId) as T | undefined;
   const commit = async (change: StepCommit) => {
     if (change.patch?.releaseLease) options.onLeaseReleased?.();
-    const committed = await commitGenerationRun(lease, change);
+    // Every patch carries the run's cumulative usage: an absolute record, so
+    // a commit that releases the lease (pause, outline wait, end) and a
+    // completed one all leave the row with the total of everything so far.
+    const committed = await commitGenerationRun(
+      lease,
+      change.patch ? { ...change, patch: { ...change.patch, usage: absoluteUsage() } } : change,
+    );
     if (change.step) steps.set(change.step.id, change.step.output);
     for (const checkpoint of change.steps ?? []) steps.set(checkpoint.id, checkpoint.output);
     // Only a commit that changes the row moves the engine's view of it: the
@@ -1705,7 +1731,7 @@ async function executeClaimedRun(
         options.onLeaseReleased?.();
         committed = await commitGenerationRunIn(tx, lease, {
           steps: unplaced.steps,
-          patch: { state: 'completed', step: null, releaseLease: true },
+          patch: { state: 'completed', step: null, releaseLease: true, usage: absoluteUsage() },
           events,
         });
       },
@@ -1743,7 +1769,7 @@ async function executeClaimedRun(
       if (lane.failure) throw lane.failure;
       // Bytes still stored here failed to be placed: they stay stored, and a
       // completed run is claimed again for them (`media_pending`).
-      run = await finishMediaOnlyRun(lease, [], []);
+      run = await finishMediaOnlyRun(lease, [], [], absoluteUsage());
       if (run.state !== settled) {
         log.info(`run ${run.id}: retried while its media generated; going on with it`);
         lane.started = false;

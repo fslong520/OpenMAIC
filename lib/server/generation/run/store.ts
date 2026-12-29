@@ -30,6 +30,7 @@ import { getServerPersistenceProvider } from '@/lib/persistence/server-provider'
 import { notifyDurableAgentEvent } from '@/lib/server/agent-runtime/event-notify-bus';
 import { reportGenerationRunEvent } from '@/lib/server/generation-run-hooks/runtime';
 import type { GenerationRunAttributes } from '@/lib/server/generation-run-hooks/types';
+import type { NormalizedUsage } from '@/lib/usage/normalize';
 import type { SceneOutline } from '@/lib/types/generation';
 
 import { generationRunConfig } from './config';
@@ -124,6 +125,12 @@ export interface StoredRun extends GenerationRunSnapshot {
   leaseHeartbeatAt: number | null;
   leaseGeneration: number;
   takeovers: number;
+  /**
+   * LLM tokens this run's executions have consumed in total — an absolute
+   * cumulative record, never a delta (see `lib/usage/collector`). Null when
+   * the run predates migration 8 or never called a model.
+   */
+  usage?: NormalizedUsage | null;
   /** What the host's `authorizeStart` attached to the run (never part of its snapshot). */
   hostAttributes?: GenerationRunAttributes | null;
 }
@@ -151,6 +158,7 @@ interface RunRow extends Record<string, unknown> {
   media_summary: RunMediaSummary | null;
   outline_auto_confirm_at: Date | string | null;
   host_attributes: GenerationRunAttributes | null;
+  usage: NormalizedUsage | null;
   created_at: Date | string;
   updated_at: Date | string;
 }
@@ -158,7 +166,7 @@ interface RunRow extends Record<string, unknown> {
 const RUN_COLUMNS = `id, owner_id, input, state, step, outline, outline_revision, agents, stage_id,
   scenes_total, scenes_completed, error, seq, lease_worker_id, lease_heartbeat_at,
   lease_generation, takeovers, media_pending, narration_unvoiced, media_summary,
-  outline_auto_confirm_at, host_attributes, created_at, updated_at`;
+  outline_auto_confirm_at, host_attributes, usage, created_at, updated_at`;
 
 function isoTimestamp(value: Date | string): string {
   return (value instanceof Date ? value : new Date(value)).toISOString();
@@ -189,6 +197,7 @@ function storedRun(row: RunRow): StoredRun {
     leaseHeartbeatAt: row.lease_heartbeat_at === null ? null : Number(row.lease_heartbeat_at),
     leaseGeneration: row.lease_generation,
     takeovers: row.takeovers,
+    usage: row.usage,
     hostAttributes: row.host_attributes,
   };
 }
@@ -234,6 +243,12 @@ export interface RunPatch {
   error?: GenerationRunFailure | null;
   /** Speech clips this commit's scene left silent: added to the run's count. */
   narrationUnvoiced?: number;
+  /**
+   * The run's LLM usage with this commit, as an ABSOLUTE cumulative total
+   * (never a delta): the writer adds what it collected to what the row
+   * already holds from earlier executions. Null clears it.
+   */
+  usage?: NormalizedUsage | null;
   /** Release the lease with this commit (the run waits, pauses or ends). */
   releaseLease?: boolean;
   /**
@@ -494,6 +509,9 @@ async function applyPatch(
   }
   if (patch.error !== undefined) {
     set('error', patch.error === null ? null : encodeJson(patch.error, 'error'), '::jsonb');
+  }
+  if (patch.usage !== undefined) {
+    set('usage', patch.usage === null ? null : encodeJson(patch.usage, 'usage'), '::jsonb');
   }
   if (patch.releaseLease) {
     sets.push('lease_worker_id = NULL', 'lease_heartbeat_at = NULL');
@@ -793,6 +811,8 @@ export async function finishMediaOnlyRun(
   lease: RunLease,
   steps: NonNullable<StepCommit['steps']>,
   events: NewGenerationRunEvent[],
+  /** The run's cumulative LLM usage, absolute: stored with the release. */
+  usage?: NormalizedUsage | null,
 ): Promise<StoredRun> {
   const { withTransaction } = await provider();
   return withTransaction(async (tx) => {
@@ -801,7 +821,9 @@ export async function finishMediaOnlyRun(
     return commitGenerationRunIn(tx, lease, {
       steps,
       events,
-      ...(executable ? {} : { patch: { releaseLease: true } }),
+      ...(executable
+        ? {}
+        : { patch: { releaseLease: true, ...(usage !== undefined ? { usage } : {}) } }),
     });
   });
 }

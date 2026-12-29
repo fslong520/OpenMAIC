@@ -88,6 +88,9 @@ it('fails an outline if the provider refuses the stream after sending a complete
     statusCode: 429,
   });
   expect(emit).toHaveBeenCalledWith(expect.objectContaining({ type: 'outline' }));
+  // The refusal reaches two emit sites (the stream's terminal check and the
+  // catch); the held-back scenes must still be published exactly once.
+  expect(emit.mock.calls.filter((call) => call[0]?.type === 'outline')).toHaveLength(1);
   expect(request).toHaveBeenCalledTimes(1);
 });
 

@@ -4,6 +4,7 @@ import { describe, expect, test, vi } from 'vitest';
 import {
   DEFAULT_LANGUAGE_DIRECTIVE,
   applyOutlineFallbacks,
+  generateSceneContent,
   generateSceneOutlinesFromRequirements,
   sanitizeProceduralSkillOutline,
   type AICallFn,
@@ -180,6 +181,65 @@ describe('outline fallbacks', () => {
     };
     applyOutlineFallbacks({ ...baseOutline, type: 'interactive' }, true, { logger });
     expect(warn).toHaveBeenCalledOnce();
+  });
+});
+
+describe('legacy interactiveConfig conversion', () => {
+  const HTML = '<!DOCTYPE html><html><head></head><body></body></html>';
+
+  /** Capture the user prompt `generateSceneContent` sent for the outline. */
+  async function promptFor(outline: SceneOutline): Promise<string> {
+    let captured = '';
+    const aiCall: AICallFn = async (_system, user) => {
+      captured = user;
+      return HTML;
+    };
+    await generateSceneContent(outline, aiCall, { languageDirective: 'Teach in English.' });
+    return captured;
+  }
+
+  test('never defaults a legacy game to a quiz, in any wording of the design idea', async () => {
+    const designIdeas = [
+      'Drag the steps into the right order',
+      'Decide the safe action at each checkpoint',
+      'Remember the term cards',
+      'Land the craft softly',
+      '',
+    ];
+
+    for (const designIdea of designIdeas) {
+      const prompt = await promptFor({
+        ...baseOutline,
+        type: 'interactive',
+        widgetType: undefined,
+        widgetOutline: undefined,
+        interactiveConfig: {
+          conceptName: 'Safety round',
+          conceptOverview: 'Practise the check',
+          designIdea,
+        },
+      });
+
+      expect(prompt, designIdea).toContain('Safety round');
+      expect(prompt, designIdea).not.toMatch(/gameType[^a-z]{0,20}quiz/i);
+      expect(prompt, designIdea).not.toContain('{{gameType}}');
+    }
+  });
+
+  test('turns a legacy design idea into the matching playable gameType', async () => {
+    const prompt = await promptFor({
+      ...baseOutline,
+      type: 'interactive',
+      widgetType: undefined,
+      widgetOutline: undefined,
+      interactiveConfig: {
+        conceptName: 'Sorting round',
+        conceptOverview: 'Practise the categories',
+        designIdea: 'Drag each item into its category',
+      },
+    });
+
+    expect(prompt).toContain('puzzle');
   });
 });
 

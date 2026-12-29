@@ -290,7 +290,7 @@ describe.skipIf(!contractUrl)('the headless classroom API on PostgreSQL', () => 
     expect(run.input).toEqual({
       requirement: 'Teach photosynthesis from my notes',
       materialIds: [materialId],
-      interactive: false,
+      interactive: true,
       taskEngine: false,
       agents: { mode: 'auto' },
       outlineReview: 'auto',

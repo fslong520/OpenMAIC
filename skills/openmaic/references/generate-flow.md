@@ -29,16 +29,21 @@
 
 ## Request Contract
 
-`POST {url}/api/generate-classroom` accepts exactly two fields:
+`POST {url}/api/generate-classroom` accepts exactly three fields:
+
+> **One knowledge point instead of a lesson?** This API builds a whole classroom. For a single concept explained as one visual board, use `POST {url}/api/generate-blackboard` instead — see [generate-blackboard.md](generate-blackboard.md). A blackboard is not a classroom substitute, and a classroom is not a lightweight way to answer one question.
 
 - `requirement` (string, required) — what the classroom should teach. The course language follows the requirement (and any uploaded material); there is no `language` field.
 - `materialIds` (string array, optional) — up to 5 ids returned by `POST {url}/api/materials`, used as source documents in the order given.
+- `interactive` (boolean, optional) — interactive mode, on by default: the course comes back with interactive scenes (simulations, diagrams, games) mixed among the slides. Send `interactive: false` for slides and quizzes only. Any other value is refused with `400 INVALID_REQUEST` (`interactive must be a boolean`).
 
-Nothing else is a request field. Web search, image generation, video generation and TTS narration are attempted automatically whenever their slot (`webSearch`, `image`, `video`, `tts`) resolves to a provider in the server's model configuration for the caller's workspace; they cannot be switched on or off per request, and requests never carry provider choices or API keys. Other fields are ignored, except `pdfContent`, which is rejected with `400 INVALID_REQUEST` (upload the document instead, see below).
+Nothing else is a request field. Web search, image generation, video generation and TTS narration are attempted automatically whenever their slot (`webSearch`, `image`, `video`, `tts`) resolves to a provider in the server's model configuration for the caller's workspace; they cannot be switched on or off per request, and requests never carry provider choices or API keys. Other fields are ignored, except `pdfContent`, which is rejected with `400 INVALID_REQUEST` (upload the document instead, see below), and `interactive`, which is validated as described above rather than ignored.
 
 A job is a server-side generation run, the same pipeline the web app's classic generation uses: the server generates the outline, confirms it itself, and then generates course-specific agents, the scenes in order, their narration, and the images and videos the outline asks for. The job id is the run id.
 
 Do not rely on request-time model or provider override parameters. To change what a generation job can do, change the slots in `openmaic.yml` or in the model settings (a slot set to `null` is off).
+
+Three generation APIs exist and each stands alone: `/api/generate-classroom` builds a whole lesson from a requirement and optional uploaded materials, `/api/generate-blackboard` explains one knowledge point as a short animated board, and `/api/generate-game` turns one knowledge point into one playable HTML mini-game (see [generate-blackboard.md](generate-blackboard.md) and [generate-game.md](generate-game.md)). They do not share jobs, results or quota: a job in one API neither occupies nor blocks a slot in another, and each owner's unfinished-job limit counts per API.
 
 ## Keep One Owner Across Requests
 
@@ -230,6 +235,8 @@ A `failed` job carries `error`, naming the step that failed when there is one (f
 - Do not try to recover from auth, provider, model, or base URL errors by changing request parameters. Tell the user to fix OpenMAIC server-side config and retry only after they confirm.
 - On `failed`, surface the server error and include the `jobId`.
 - On `succeeded`, read `result.classroomId` and `result.url` from the final poll response, and also read `result.warning` before telling the user the classroom is ready.
+  - `result.htmlUrl` (when present) is a self-contained HTML export of the classroom, downloadable as a file. It is owner-scoped: fetch it with the same owner credential (bearer) or cookie jar used for the polls. A `404` means the request went out as a different owner.
+  - `usage` is the job's LLM token usage as reported by the provider: `inputTokens`, `outputTokens`, `cacheReadTokens`, `cacheCreationTokens`, `reasoningTokens`, `totalTokens`, where `totalTokens = inputTokens + outputTokens`. All six fields are always present (`0` while no tokens are recorded yet, including on a failed job before any model call); a job completed before token tracking was added also reports zeros. Report the numbers as returned, never invent values.
   - If `result.warning` is set, quote it in the same update: some images or videos could not be generated (for example the provider refused them, or the owner's asset storage is full) and show a placeholder, or some speech clips were left without narration because the owner's asset storage refused them. The classroom URL is still usable. The retryable images and videos can be retried with `POST {url}/api/generation-runs/{runId}/retry` and `{ "commandId": "<a new unique id>", "media": { "elementId": "<id>" } }`, where the element ids and their states are in `GET {url}/api/generation-runs/{runId}` under `media`.
   - A succeeded job is narrated when the server has a TTS provider configured (except the clips `result.warning` counts), and has no narration when it has none.
 

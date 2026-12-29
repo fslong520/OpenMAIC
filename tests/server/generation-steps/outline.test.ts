@@ -308,4 +308,131 @@ describe('outline step', () => {
       expect(mocks.resolveMediaSlot).not.toHaveBeenCalled();
     });
   });
+
+  describe('interactive game floor', () => {
+    const OUTLINES_WITHOUT_GAME = JSON.stringify({
+      languageDirective: 'Teach in English.',
+      courseTitle: 'Fractions',
+      outlines: [
+        {
+          id: 'o1',
+          type: 'interactive',
+          title: 'Halves explorer',
+          description: 'd',
+          keyPoints: ['a'],
+          widgetType: 'simulation',
+          widgetOutline: { concept: 'halves' },
+        },
+        { id: 'o2', type: 'slide', title: 'Close', description: 'd', keyPoints: ['b'] },
+      ],
+    });
+
+    it('promotes the first interactive widget scene to a game when the model plans no game', async () => {
+      streams(OUTLINES_WITHOUT_GAME);
+      const events: OutlineEvent[] = [];
+      const result = await generateOutlines(
+        { ...body, requirements: { ...body.requirements, interactiveMode: true }, model },
+        stepContext(events),
+      );
+
+      const promoted = result.outlines[0]!;
+      expect(promoted.widgetType).toBe('game');
+      expect(promoted.widgetOutline).toMatchObject({ concept: 'halves', gameType: 'action' });
+      // The slide after it is untouched, and every streamed event still shows
+      // the outline as the model wrote it: the promotion corrects the return
+      // value, it does not rewrite the history already sent.
+      expect(result.outlines[1]!.widgetType).toBeUndefined();
+      const streamed = events.filter((event) => event.type === 'outline');
+      expect(streamed.length).toBeGreaterThan(0);
+      for (const event of streamed) {
+        if (event.type !== 'outline') continue;
+        expect(event.data.widgetType ?? null).toBe(
+          event.data.type === 'interactive' ? 'simulation' : null,
+        );
+      }
+    });
+
+    it('re-promotes a game the model set to quiz and keeps a playable gameType', async () => {
+      streams(
+        JSON.stringify({
+          languageDirective: 'Teach in English.',
+          outlines: [
+            {
+              id: 'o1',
+              type: 'interactive',
+              title: 'Choice round',
+              description: 'd',
+              keyPoints: ['a'],
+              widgetType: 'game',
+              widgetOutline: { gameType: 'quiz', challenge: 'pick one' },
+            },
+          ],
+        }),
+      );
+      const result = await generateOutlines(
+        { ...body, requirements: { ...body.requirements, interactiveMode: true }, model },
+        stepContext([]),
+      );
+
+      const game = result.outlines[0]!;
+      expect(game.widgetType).toBe('game');
+      expect(game.widgetOutline).toMatchObject({ challenge: 'pick one', gameType: 'action' });
+    });
+
+    it('keeps a game the model planned with a playable gameType', async () => {
+      streams(
+        JSON.stringify({
+          languageDirective: 'Teach in English.',
+          outlines: [
+            {
+              id: 'o1',
+              type: 'interactive',
+              title: 'Landing challenge',
+              description: 'd',
+              keyPoints: ['a'],
+              widgetType: 'game',
+              widgetOutline: { gameType: 'puzzle', challenge: 'sort the steps' },
+            },
+          ],
+        }),
+      );
+      const result = await generateOutlines(
+        { ...body, requirements: { ...body.requirements, interactiveMode: true }, model },
+        stepContext([]),
+      );
+
+      expect(result.outlines[0]!.widgetOutline).toMatchObject({ gameType: 'puzzle' });
+    });
+
+    it('leaves a standard outline without a game alone', async () => {
+      streams(OUTLINES_WITHOUT_GAME);
+      const result = await generateOutlines({ ...body, model }, stepContext([]));
+
+      expect(result.outlines[0]!.widgetType).toBe('simulation');
+      expect(result.outlines[0]!.widgetOutline).not.toHaveProperty('gameType');
+    });
+
+    it('promotes the first slide to a game when the course plans no interactive widget scene', async () => {
+      streams(
+        JSON.stringify({
+          languageDirective: 'Teach in English.',
+          courseTitle: 'Fractions',
+          outlines: [
+            { id: 'o1', type: 'slide', title: 'Intro', description: 'd', keyPoints: ['a'] },
+            { id: 'o2', type: 'slide', title: 'Close', description: 'd', keyPoints: ['b'] },
+          ],
+        }),
+      );
+      const result = await generateOutlines(
+        { ...body, requirements: { ...body.requirements, interactiveMode: true }, model },
+        stepContext([]),
+      );
+
+      const promoted = result.outlines[0]!;
+      expect(promoted.widgetType).toBe('game');
+      expect(promoted.widgetOutline).toMatchObject({ gameType: 'action' });
+      // The second slide is untouched.
+      expect(result.outlines[1]!.widgetType).toBeUndefined();
+    });
+  });
 });

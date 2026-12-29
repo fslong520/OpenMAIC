@@ -46,7 +46,6 @@ Generate a FUN, INTERACTIVE HTML game with these MANDATORY features:
 3. **Drag-and-drop**: Sort, arrange, or build by dragging elements
 4. **Simulation game**: Let player experiment with variables to find solution
 5. **Card/Match**: Memory or matching games
-6. **Quiz**: ONLY as last resort - make it visually interesting
 
 ### Simulation Integration (if game has visual simulation)
 - Simulation MUST be interactive (player controls something)
@@ -78,6 +77,30 @@ Generate a FUN, INTERACTIVE HTML game with these MANDATORY features:
 7. Touch-friendly controls (min 44px touch targets)
 8. localStorage for progress/high scores
 9. Pause functionality
+
+### Scene, Story and Art (MANDATORY)
+1. **Named scene** with environment anchors (shelves, workbench, rails, crates, signage)
+2. **One style token set**: a single palette, one line width, one texture — no mixed styles
+3. **Opening guidance bubble** naming the goal on the first frame
+4. No default look: a dark background with a centred HUD and a few abstract circles is a failed output
+
+### Teaching Arc (MANDATORY)
+1. Each level binds ONE knowledge point with a stated objective
+2. New concepts are DEMONSTRATED before the player acts
+3. Order: teach → practise → test → climax, with rising difficulty
+4. Level count follows concept count; levels that only change digits are a failed output
+
+### Resolution and Rules (MANDATORY)
+1. Win and loss each have their own presentation
+2. Both end with a review receipt: the rule that decided it, why, and its source
+3. Actions: Next / Retry / Replay
+4. Every win/loss rule has statement + boundary + source in a RULES table
+
+### Sound, Particles, Accessibility (MANDATORY)
+1. Named sfx events (start/hit/win/lose/retry) via WebAudio or inline `data:` audio
+2. Every player action gets particles/popup/shake feedback within a second
+3. `prefers-reduced-motion` disables shake and particles
+4. Critical clues carry text or shape, not colour alone; touch targets ≥44px
 
 ### Output
 Return ONLY the HTML document. Make the game FUN enough that students want to play again!

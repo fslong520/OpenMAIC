@@ -1,6 +1,6 @@
 ---
 name: openmaic
-description: OpenMAIC assistant for setting up, generating, and extending OpenMAIC. Use when the user wants to use OpenMAIC, generate a multi-agent interactive classroom, or build on / extend / customize OpenMAIC and its @openmaic/* SDK (secondary development, 二开) — covers Live Demo or local setup, startup modes, provider keys, classroom generation, and secondary development (forking, providers/storage/themes, routes, or the renderer/editor).
+description: OpenMAIC assistant for setting up, generating, and extending OpenMAIC. Use when the user wants to use OpenMAIC, generate a multi-agent interactive classroom, generate a single-knowledge-point interactive blackboard (one concept explained as a short animated SVG board), generate a single-knowledge-point playable game (one exercise the learner plays), or build on / extend / customize OpenMAIC and its @openmaic/* SDK (secondary development, 二开) — covers Live Demo or local setup, startup modes, provider keys, classroom generation, blackboard generation, game generation, and secondary development (forking, providers/storage/themes, routes, or the renderer/editor).
 user-invocable: true
 metadata: { "openclaw": { "emoji": "🏫" } }
 ---
@@ -89,11 +89,31 @@ After the core LLM key is configured, ask the user if they want to enable option
 
 After the user has chosen a startup mode and configured keys, start OpenMAIC using the chosen method, then verify the service with `GET {url}/api/health`.
 
-### 5. Generate A Classroom
+### 5. Generate (Choose The API First)
 
-Load [references/generate-flow.md](references/generate-flow.md).
+Three generation APIs exist. Pick one by scope before submitting anything:
 
-Use this only after the service is healthy. Confirm before reading local files to upload. If the user has already clearly asked to generate, do not ask for a second confirmation before submitting the generation job, and then follow the polling loop until it succeeds or fails (a failed job may be retried; see the generate flow). Only send the supported fields (`requirement`, `materialIds`) for generation requests; optional features follow the server's provider config. Uploads and the submission must resolve to the same owner: in anonymous-cookie mode reuse the same cookie jar on every request. For long-running jobs, prefer sparse polling and tell the user to check back later if the turn ends before completion.
+- **Classroom** — `POST /api/generate-classroom` for a whole lesson, several concepts, courseware, an outline, multi-scene output (slides, interactive scenes, quizzes, narration order), or any request with material uploads. Load [references/generate-flow.md](references/generate-flow.md).
+- **Blackboard** — `POST /api/generate-blackboard` for exactly one knowledge point: a single visual explanation generated from scratch as a short animated blackboard (3–5 beat SVG). No materials, no multi-scene output. Load [references/generate-blackboard.md](references/generate-blackboard.md).
+- **Game** — `POST /api/generate-game` for exactly one knowledge point turned into one playable exercise: a self-contained HTML mini-game with a win condition, a score or a finished state. No materials, no outline, no multi-scene output. Load [references/generate-game.md](references/generate-game.md).
+
+The blackboard is not a substitute for a whole classroom, and a classroom is not a lightweight substitute for one knowledge point. The game API answers the same scope as the blackboard — one knowledge point — but delivers play rather than explanation.
+
+Selection rule:
+
+1. The requirement names 2 or more knowledge points, or says "一节课 / 课程 / 课件 / 整章 / lesson / course / courseware / chapter" → classroom.
+2. The requirement is one clearly defined knowledge point the learner should practise by playing (a quiz, a match-up, a sorting task with a win condition) → game.
+3. The requirement is one clearly defined knowledge point to explain → blackboard.
+4. Unsure → ask one short clarifying question (never start a whole classroom to answer a one-sentence question), or default to blackboard and say it can be upgraded to a full classroom.
+
+One-liner examples:
+
+- "解释勾股定理" → blackboard (one concept explained).
+- "做一个勾股定理的练习小游戏" → game (one concept practised by playing).
+- "做一节勾股定理的课，带练习和测验" → classroom (lesson with multiple scenes).
+- "讲讲光合作用，顺便把七年级下册第三章配齐" → classroom (two knowledge points plus courseware).
+
+Use this only after the service is healthy. Confirm before reading local files to upload. If the user has already clearly asked to generate, do not ask for a second confirmation before submitting the generation job, and then follow the polling loop until it succeeds or fails (a failed classroom job may be retried; see the generate flow). Only send the supported fields for the API you chose (`requirement`, `materialIds` for classroom; `requirement` only for blackboard and game); optional features follow the server's provider config. Uploads and the submission must resolve to the same owner: in anonymous-cookie mode reuse the same cookie jar on every request. For long-running jobs, prefer sparse polling and tell the user to check back later if the turn ends before completion.
 
 ## Response Style
 

@@ -13,6 +13,12 @@ import type {
   StreamTextResult,
 } from 'ai';
 import { createLogger } from '@/lib/logger';
+// Static on purpose: both are pure, dependency-free modules, and the meter
+// must be fed BEFORE the call returns (see recordUsageSafe) — an await here
+// would let a run commit and release its lease before its last usage landed.
+import { feedActiveMeter } from '@/lib/usage/collector';
+import { normalizeUsage } from '@/lib/usage/normalize';
+import { recordUsage } from '@/lib/server/usage-storage';
 import { PROVIDERS } from './providers';
 import { thinkingContext } from './thinking-context';
 import { isEmptyLlmOutput, shouldFallbackFor, logFallbackFired } from '@/lib/server/llm-fallback';
@@ -313,17 +319,22 @@ function recordUsageSafe(
   rawUsage: unknown,
   meta: { source: string; providerId: string; modelId: string; modelString: string },
 ): void {
+  // Synchronous half: normalize once and feed the run-scoped meter before
+  // this call returns, so a caller that commits right after the LLM call
+  // (the generation run engine releasing its lease) already sees the usage.
+  // The global usage log below stays fire-and-forget: it is append-only
+  // diagnostics and must never block or fail a call.
+  const normalized = normalizeUsage(rawUsage as never);
+  feedActiveMeter(normalized);
   void (async () => {
     try {
-      const { normalizeUsage } = await import('@/lib/usage/normalize');
-      const { recordUsage } = await import('@/lib/server/usage-storage');
       await recordUsage({
         kind: 'llm',
         source: meta.source,
         providerId: meta.providerId,
         modelId: meta.modelId,
         modelString: meta.modelString,
-        usage: normalizeUsage(rawUsage as never),
+        usage: normalized,
       });
     } catch (err) {
       log.warn('Usage capture failed (ignored):', err);

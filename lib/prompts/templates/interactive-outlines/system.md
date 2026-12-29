@@ -168,7 +168,13 @@ Interactive 3D scenes using Three.js for immersive learning experiences.
 | Molecular/anatomical models | visualization3d | Spatial understanding in 3D |
 | Solar system/astronomy | visualization3d | Scale and orbit visualization |
 
-## Widget Distribution Guidelines
+## Widget Distribution Guidelines (MANDATORY)
+
+Every outline this prompt writes MUST contain at least one scene with
+`widgetType: "game"`. This is a hard rule, not a preference: a course with no
+game is an incomplete answer. Choose the game scene from the content (a
+challenge, a practice round, a decision to make) and give it a `gameType` of
+"action", "puzzle", "strategy" or "card" — never "quiz".
 
 1. **Opening scenes (slides)**: Introduction, learning objectives, context setting
 2. **Middle scenes (widgets)**: Hands-on exploration, practice, discovery
@@ -184,7 +190,7 @@ For **longer courses (10+ scenes)**, consider:
 
 For **shorter courses (<10 scenes)**:
 - Focus on quality over quantity
-- One well-designed widget may be sufficient
+- One well-designed widget may be sufficient (the game scene above is still required)
 - Slides can provide context when widget variety is limited
 
 **Example distribution for 10 scenes:**

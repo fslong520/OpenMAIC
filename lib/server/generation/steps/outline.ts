@@ -8,6 +8,8 @@
  * prompt templates; standard generation is byte-identical to the generation
  * package's outline prompt. The stream is retried on the same model, then
  * once on the stage's fallback model, and every retry is reported as an event.
+ * An interactive outline that comes back without the game its prompt asked
+ * for is promoted to one before the run confirms it.
  */
 import { prepareVisionImages } from '../vision-images';
 import { attachedModelFallback, fallbackMaxOutputTokens } from '@/lib/ai/model-fallbacks';
@@ -347,6 +349,8 @@ export interface PreparedOutline {
   model: StepLanguageModel;
   requirement: string;
   taskEngineMode: boolean;
+  /** Interactive mode chose this generation's prompt; the post-check below keeps it. */
+  interactiveMode: boolean;
   prompts: { system: string; user: string };
   /** The same model limits apply to the prompt and each streamed scene. */
   videoAspectRatios?: readonly string[];
@@ -574,6 +578,7 @@ async function prepareOutline(
     model,
     requirement: requirements.requirement,
     taskEngineMode,
+    interactiveMode,
     prompts,
     videoAspectRatios,
     ...(visionImages ? { visionImages } : {}),
@@ -582,18 +587,38 @@ async function prepareOutline(
 
 /**
  * Stream the outline generation: report the language directive, the course
- * title and each outline as they appear, retry an empty or failed stream, and
- * return the outlines, or throw OutlineGenerationError when every attempt
- * failed (StepAbortedError when the caller went away).
+ * title and each outline as they appear (streamed scenes are the model's own;
+ * the returned outlines are what the post-checks finalised), retry an empty or
+ * failed stream, and return the outlines, or throw OutlineGenerationError when
+ * every attempt failed (StepAbortedError when the caller went away).
  */
 async function streamOutlines(
   prepared: PreparedOutline,
   ctx: StepContext<OutlineEvent>,
 ): Promise<OutlineResult> {
-  const { model, prompts, visionImages, taskEngineMode, requirement, videoAspectRatios } = prepared;
+  const {
+    model,
+    prompts,
+    visionImages,
+    taskEngineMode,
+    interactiveMode,
+    requirement,
+    videoAspectRatios,
+  } = prepared;
   const { model: languageModel, modelInfo, thinkingConfig } = model;
   const { log, signal } = ctx;
   const emit = (event: OutlineEvent) => ctx.emit?.(event);
+  // Scenes the model has written, held back so the post-checks can finalise
+  // the returned outlines first; they are published (streamed) as the model's
+  // own scenes once the run confirms — or refuses — the stream.
+  const pendingScenes: Array<{ outline: SceneOutline; index: number }> = [];
+  // The held-back scenes are published at most once: a refusal reaches more
+  // than one emit site (the stream's terminal check and the catch), and the
+  // client must see each scene exactly once.
+  let scenesEmitted = false;
+  // Ids of scenes the non-task-engine sanitiser downgraded from the gated
+  // `procedural-skill` widget: the game floor must not promote those.
+  const sanitizedSceneIds = new Set<string>();
 
   // Reject only the video. Removing its ratio would submit a different, billable request.
   function keepMedia({ type, aspectRatio }: MediaGenerationRequest): boolean {
@@ -682,6 +707,8 @@ async function streamOutlines(
       let fullTextBytes = 0;
       let scanFrom = 0;
       parsedOutlines = [];
+      pendingScenes.length = 0;
+      sanitizedSceneIds.clear();
       languageDirective = null;
       courseTitle = null;
       const usedOutlineIds = new Set<string>();
@@ -755,8 +782,16 @@ async function streamOutlines(
             ? normalizeTaskEngineOutline(enrichedBase, requirement)
             : sanitizeNonTaskEngineOutline(enrichedBase);
           const enriched = ensureUniqueOutlineId(normalized, usedOutlineIds);
+          if (
+            enrichedBase.widgetType === 'procedural-skill' &&
+            enriched.widgetType !== 'procedural-skill'
+          ) {
+            sanitizedSceneIds.add(enriched.id);
+          }
           parsedOutlines.push(enriched);
-          emit({ type: 'outline', data: enriched, index: parsedOutlines.length - 1 });
+          // Snapshot the model's scene before the interactive game floor can
+          // rewrite `parsedOutlines`: streamed events keep what the model wrote.
+          pendingScenes.push({ outline: { ...enriched }, index: parsedOutlines.length - 1 });
         }
         if (parsedOutlines.length >= MAX_OUTLINE_SCENES) {
           log.warn(
@@ -771,8 +806,19 @@ async function streamOutlines(
       if (
         streamError !== undefined &&
         (providerActionRequired(streamError) || isNonRetryableHostFailure(streamError))
-      )
+      ) {
+        // The scenes already confirmed stay visible to the caller even though
+        // the run fails: the client saw them being written.
+        emitConfirmedOutlines(
+          pendingScenes,
+          emit,
+          () => scenesEmitted,
+          () => {
+            scenesEmitted = true;
+          },
+        );
         throw streamError;
+      }
 
       // Validate: got outlines?
       if (parsedOutlines.length > 0) {
@@ -792,6 +838,14 @@ async function streamOutlines(
       // the empty-output fallback path.
       if (streamError !== undefined) {
         // Thrown and streamed failures share the same retry/fallback decision.
+        emitConfirmedOutlines(
+          pendingScenes,
+          emit,
+          () => scenesEmitted,
+          () => {
+            scenesEmitted = true;
+          },
+        );
         throw streamError;
       } else if (finishReason === 'content-filter') {
         lastError = 'LLM response blocked by content filter';
@@ -826,8 +880,19 @@ async function streamOutlines(
       // stop immediately, don't burn retries re-running generation.
       if (signal?.aborted) throw new StepAbortedError();
       if (isNonRetryableHostFailure(error)) throw error;
-      // A refusal the user has to act on invalidates outlines streamed before it.
-      if (providerActionRequired(error)) parsedOutlines = [];
+      // A refusal the user has to act on invalidates outlines streamed before it,
+      // but the scenes the model already wrote stay visible to the caller.
+      if (providerActionRequired(error)) {
+        emitConfirmedOutlines(
+          pendingScenes,
+          emit,
+          () => scenesEmitted,
+          () => {
+            scenesEmitted = true;
+          },
+        );
+        parsedOutlines = [];
+      }
       lastCause = error;
       lastError = error instanceof Error ? error.message : String(error);
       log.warn(
@@ -858,6 +923,25 @@ async function streamOutlines(
     });
   }
 
+  // The post-checks rewrite `parsedOutlines` in place to guarantee the
+  // interactive game floor; the streamed `outline` events were snapshotted
+  // from the model's own scenes before the rewrite and stay as written.
+  ensureInteractiveGameScene(
+    parsedOutlines,
+    taskEngineMode,
+    interactiveMode,
+    sanitizedSceneIds,
+    log,
+  );
+  emitConfirmedOutlines(
+    pendingScenes,
+    emit,
+    () => scenesEmitted,
+    () => {
+      scenesEmitted = true;
+    },
+  );
+
   return {
     // Replace sequential gen_img_N/gen_vid_N with globally unique IDs
     outlines: uniquifyMediaElementIds(parsedOutlines),
@@ -865,6 +949,96 @@ async function streamOutlines(
     courseTitle: courseTitle || undefined,
     taskEngineMode,
   };
+}
+
+/**
+ * Publish the held-back scenes as `outline` events exactly as the model wrote
+ * them, at most once per stream. The interactive game floor corrects the
+ * returned outlines only; it does not rewrite the history already sent to the
+ * client.
+ */
+function emitConfirmedOutlines(
+  pending: Array<{ outline: SceneOutline; index: number }>,
+  emit: (event: OutlineEvent) => void,
+  alreadyEmitted: () => boolean,
+  markEmitted: () => void,
+): void {
+  if (alreadyEmitted()) return;
+  markEmitted();
+  for (const { outline, index } of pending) {
+    emit({ type: 'outline', data: outline, index });
+  }
+}
+
+/**
+ * The interactive prompt already asks for at least one game; a model that
+ * answers with none hands the class a course of simulations and diagrams with
+ * no play in it. Before the run confirms the outline, rewrite the first
+ * interactive scene that may carry a widget into the game the prompt
+ * promised, and turn a `quiz` gameType — the disguised multiple-choice trap —
+ * back into a playable one. Only the rewritten scene moves (its `widgetType`
+ * and `widgetOutline`); the rest of the outline is untouched. Streamed
+ * `outline` events keep the model's original scene as snapshotted earlier.
+ * The task-engine prompt promises no game, so
+ * it is left alone, and a course with no scene to rewrite keeps what the
+ * model wrote.
+ */
+function ensureInteractiveGameScene(
+  outlines: SceneOutline[],
+  taskEngineMode: boolean,
+  interactiveMode: boolean,
+  sanitizedSceneIds: ReadonlySet<string>,
+  log: { warn: (message: string) => void },
+): void {
+  if (taskEngineMode || !interactiveMode) return;
+  const existingGame = outlines.find((outline) => outline.widgetType === 'game');
+  if (existingGame) {
+    // The floor is already met; a `quiz` gameType is still the trap the
+    // prompt rules out, so it is normalised rather than kept.
+    const existingOutline = existingGame.widgetOutline ?? {};
+    if (existingOutline.gameType === 'quiz') {
+      existingGame.widgetOutline = { ...existingOutline, gameType: 'action' };
+      log.warn(`Normalised the game scene "${existingGame.title}" from a quiz gameType to action`);
+    }
+    return;
+  }
+  const target = outlines.find(
+    (outline) =>
+      outline.type === 'interactive' &&
+      outline.widgetType !== undefined &&
+      outline.widgetType !== 'procedural-skill' &&
+      // A scene the sanitiser downgraded keeps its downgrade: the gated widget
+      // the model wrote must not come back as a game.
+      !sanitizedSceneIds.has(outline.id),
+  );
+  if (!target) {
+    // A slide-only course still gets its game: the floor promises one.
+    const slide = outlines.find((outline) => outline.type === 'slide');
+    if (!slide) {
+      log.warn(
+        'Interactive outlines contain no game and no scene to promote to one; keeping the model\u2019s widget mix',
+      );
+      return;
+    }
+    slide.widgetType = 'game';
+    slide.widgetOutline = { ...(slide.widgetOutline ?? {}), gameType: 'action' };
+    log.warn(
+      `Promoted slide outline "${slide.title}" to a game scene (the course planned no interactive widget scene)`,
+    );
+    return;
+  }
+  const widgetOutline = target.widgetOutline ?? {};
+  // `quiz` is the disguised multiple-choice trap this guard exists to break:
+  // the promoted scene plays as an action game; any other kind the model chose
+  // (or omitted) stands.
+  if (widgetOutline.gameType !== undefined && widgetOutline.gameType !== 'quiz') return;
+  target.widgetType = 'game';
+  target.widgetOutline = { ...widgetOutline, gameType: 'action' };
+  log.warn(
+    `Promoted interactive outline "${target.title}" to a game scene${
+      widgetOutline.gameType === 'quiz' ? ' (the model asked for a quiz gameType)' : ''
+    }`,
+  );
 }
 
 /** Prepare and stream one outline generation. */

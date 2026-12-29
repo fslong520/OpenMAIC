@@ -2,13 +2,28 @@
 
 Generate a self-contained HTML game that is FUN, ENGAGING, and EDUCATIONAL.
 
-## Core Principle: GAMES, NOT QUIZZES
+## Core Principle: GAMES, NOT QUIZZES (MANDATORY)
+
+**A page that is a multiple-choice quiz in game clothing is a failed output,
+whatever else it gets right.** Every rule below is a hard acceptance rule for
+the document you return: fail any of them and the output is不合格 — regenerate
+against the rule instead of returning it.
 
 **CRITICAL: Avoid boring multiple-choice quizzes!** Students already have enough tests. Create games that are:
 - **Interactive**: Players DO something, not just click answers
 - **Skill-based**: Success depends on player action, not just knowing the answer
 - **Engaging**: Fun mechanics that make students want to play more
 - **Meaningful simulation**: If there's a visual simulation, it MUST be part of the gameplay
+
+The output MUST satisfy all of the following:
+- The player has a real control (drag, aim, thrust, timing, placement) whose
+  continuous use, not a one-shot answer pick, decides the outcome.
+- Success depends on the player's skill in the moment; knowledge only prepares
+  them for the attempt.
+- Feedback is immediate (within a second of the player's action) and the game
+  is replayable without reloading the page.
+- No screen is a question with N answer buttons; no `radio`/`checkbox` answer
+  list as the primary interaction.
 
 ## Game Types (PREFER THESE OVER QUIZ)
 
@@ -179,6 +194,169 @@ const objectY = groundY - BOTTOM_MARGIN - (altitude / maxHeight) * playableHeigh
 - Use padding or margins to create "safe zones" for game objects
 - Position game objects within the visible canvas area, not under overlays
 
+## Canvas First Frame (MANDATORY — the canvas must never be blank)
+
+Initialization (`init()` and the `DOMContentLoaded` handler) MUST draw the
+first frame immediately, before any button is pressed. The canvas is never
+allowed to show only the HUD, score, level counter and rule text while its
+drawing area stays white: the target area (grid, container, goal) and every
+interactive block/element must be visible from the first paint.
+
+Copy this skeleton and adapt the drawing to the game:
+
+```javascript
+function render() {
+  const ctx = canvas.getContext('2d');
+  // 1. Clear the whole canvas
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  // 2. Draw the target area (grid cells / container / goal zone)
+  drawTargets(ctx);
+  // 3. Draw every draggable / interactive block in its current position
+  drawBlocks(ctx);
+  // 4. Draw HUD, score, level text on top
+  drawHud(ctx);
+}
+
+function init() {
+  state = { /* ... */ };
+  initLevel();          // place targets and blocks
+  render();             // FIRST FRAME: canvas shows targets + blocks now
+}
+
+document.addEventListener('DOMContentLoaded', function () {
+  init();               // draws the first frame, before Start is clicked
+  render();
+});
+```
+
+Rules:
+- Call `render()` after every state change (drag, drop, level start, reset) and
+  from the animation loop, so the canvas never lags behind the state.
+- `drawTargets` and `drawBlocks` must paint real shapes (cells, boxes, blocks)
+  with visible fills or strokes — not empty rectangles or placeholders.
+- If the game has no animation loop, `render()` on each event is enough; the
+  first frame still comes from `init()` inside `DOMContentLoaded`.
+
+## Scene, Story and Art Style (MANDATORY — no default-template look)
+
+Every game has a **named scene** and a **single art style**, decided before
+any drawing code.
+
+- **Named scene with environment anchors**: state the place (warehouse,
+  construction site, laboratory, subway platform, greenhouse, …) and draw its
+  anchors — shelving, crane, workbench, rails, crates, signage, a character
+  silhouette. The scene is the first thing on screen, not an afterthought.
+- **One style token set**: fix ONE palette (3–5 colours, incl. background),
+  ONE line width, ONE texture (dot grid, chalk, wood grain, none). Every layer
+  uses only these tokens. Do not mix flat vector and hand-drawn looks.
+- **Opening guidance bubble**: a short speech bubble or signpost names the
+  goal in the scene's own words on the first frame.
+- **Forbidden default**: a dark background with a centred HUD and a few
+  abstract circles is a failed output — it reads as a template, not a place.
+
+Copy this scene-layer skeleton and adapt it:
+
+```javascript
+function renderScene(ctx) {
+  // Layer 1: background (palette background colour, one texture)
+  drawBackground(ctx);      // floor / sky / wall, style tokens only
+  // Layer 2: environment anchors of the named scene
+  drawSceneProps(ctx);      // shelves, workbench, rails, crates, sign
+  // Layer 3: interactive objects (targets and blocks, per drawTargets/drawBlocks)
+  drawTargets(ctx);
+  drawBlocks(ctx);
+  // Layer 4: HUD, score, level text on top
+  drawHud(ctx);
+}
+```
+
+## Teaching Arc (MANDATORY — teach → practise → test → climax)
+
+Levels are a lesson, not a number swap.
+
+- **Bind each level to one knowledge point** with a stated objective on the
+  level card (e.g. "Level 3 — place the fulcrum to balance both arms").
+- **Show before they play**: the first appearance of a concept is demonstrated
+  (animated example, ghost placement, worked move); the player acts only after
+  the demo.
+- **Order the arc**: `teach` (demo) → `practise` (guided) → `test` (unguided)
+  → `climax` (combined challenge). Difficulty rises monotonically across it.
+- **Level count follows concept count**, not a fixed number: one level per
+  knowledge point plus one climax level. Levels that only change the digits
+  are a failed output — every level must change what the player must
+  understand or do.
+
+## Win / Loss Resolution and Review Screen (MANDATORY)
+
+The run does not end on a bare score.
+
+- **Win and loss each get their own presentation**: a distinct end state
+  (celebration vs. a calm "not yet" screen), not a recoloured score popup.
+- **Review receipt**: both outcomes show what rule decided the result, why it
+  won or lost, and the rule's source (see the rule section below). The player
+  leaves knowing the concept, not just the number.
+- **Actions**: `Next` (win, when levels remain), `Retry`, and `Replay` (play
+  the same level again from the start). Failure is reviewable — the receipt
+  stays readable, it is not dismissed by a single tap.
+
+## Rule Provenance and Boundaries (MANDATORY)
+
+Every rule that decides win or loss is written down, in the game, before it
+is coded:
+
+- **statement**: one sentence of the rule the player can read (e.g. "A truss
+  is stable when no joint can move under load").
+- **boundary**: the simplification the game makes (e.g. "2-D, rigid, no
+  material failure"), so the player knows where the model stops.
+- **source /依据**: where the rule comes from (textbook, standard, the
+  course's own lesson). Gameplay must never be an arbitrary rule the model
+  invented.
+
+Put the three in a `RULES` table (in the config JSON or a visible panel) and
+refer to it from the review receipt.
+
+## Rules Layer and View Separation (MANDATORY)
+
+- **Rules are deterministic pure functions**: `nextState = step(state, input)`
+  and `judge(state)` decide outcomes. Same state + same input ⇒ same result,
+  every time. No `Math.random()`, `Date.now()` or DOM reads inside the rules.
+- **`render()` only replays state**: drawing reads the state the rules
+  produced; it never decides anything. Combined with the Canvas First Frame
+  rule, the first frame is `render(initState())`.
+- Keep randomness (if any) in level setup seeded into `state`, so a replay of
+  the same inputs reproduces the same run.
+
+## Named Sound Events and Particle Feedback (MANDATORY)
+
+- **Named sfx events**: define a table of events — at minimum `start`,
+  `hit`, `win`, `lose`, `retry` — and play them through one `playSfx(name)`
+  function. Every player action triggers its event within the same tick.
+- **Synthesis, no external files**: build sound with WebAudio (oscillator +
+  envelope) or inline `data:` audio; the widget CSP allows
+  `media-src data:`, so no network audio is needed or allowed.
+- **Particles and screen feedback**: pair each event with visible feedback —
+  particles, floating popups, a short shake, a hitstop. Every player action
+  has immediate audiovisual feedback (within a second).
+
+```javascript
+const SFX = { start: 0, hit: 1, win: 2, lose: 3, retry: 4 }; // event → param
+function playSfx(name) { /* oscillator + envelope from SFX[name] */ }
+```
+
+## Reduced Motion and Accessibility (MANDATORY)
+
+- **`prefers-reduced-motion` guard**: read it once and, when set, disable
+  shake, particle bursts and parallax; keep state changes and static cues.
+- **Never colour alone**: any critical clue (correct/incorrect, stable/broken)
+  also carries a text label or a shape marker (✓/✗, dashed/solid, icon).
+- **Touch targets ≥ 44×44 px** for every control and clickable game object;
+  keep them clear of each other and of the HUD.
+
+```javascript
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+// guard every shake/particle spawn: if (reduceMotion) skip the effect
+```
+
 ## CRITICAL: postMessage Listener for Widget Actions (REQUIRED)
 
 The platform drives this widget by posting messages into the iframe
@@ -294,7 +472,9 @@ If you catch yourself duplicating content, STOP and output only the first comple
 
 Return ONLY the HTML document, no markdown fences or explanations.
 
-## Quality Checklist (verify before output)
+## Quality Checklist (MANDATORY — verify every box before output)
+
+An unchecked box is a failed output: fix the game, do not return it.
 
 - [ ] Game is INTERACTIVE, not just a quiz
 - [ ] Player CONTROLS something meaningful
@@ -311,6 +491,14 @@ Return ONLY the HTML document, no markdown fences or explanations.
 - [ ] **NO DUPLICATED HTML** - exactly ONE `<!DOCTYPE html>` tag
 - [ ] Game objects are VISIBLE and not hidden under UI overlays
 - [ ] Positioning accounts for control panel and HUD heights
+- [ ] **Canvas first frame draws targets AND interactive blocks before Start** (never a blank canvas with only HUD text)
+- [ ] Named scene with environment anchors, one style token set (palette/line/texture)
+- [ ] Every level binds one knowledge point, arc teach→practise→test→climax, no digit-only levels
+- [ ] Win AND loss each have their own presentation plus a review receipt (rule, why, source)
+- [ ] Every win/loss rule has statement + boundary + source in a RULES table
+- [ ] Rules are deterministic pure functions; render() only replays state
+- [ ] Named sfx events (start/hit/win/lose/retry) with WebAudio or inline `data:` audio, each action paired with particles/popup/shake
+- [ ] `prefers-reduced-motion` disables shake/particles; critical clues carry text or shape, not colour alone; touch targets ≥44px
 
 ## Critical Technical Requirements (MANDATORY)
 

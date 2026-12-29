@@ -176,7 +176,7 @@ beforeEach(() => {
 });
 
 describe('POST /api/generate-classroom', () => {
-  it('starts a run as the request owner, outline confirmed automatically, with the browser defaults', async () => {
+  it('starts a run as the request owner, outline confirmed automatically, with the classroom defaults', async () => {
     const res = await postGenerateClassroom({ requirement: 'Teach photosynthesis' });
     const json = await res.json();
 
@@ -193,6 +193,14 @@ describe('POST /api/generate-classroom', () => {
       pollUrl: `http://localhost/api/generate-classroom/${RUN_ID}`,
       pollIntervalMs: 5000,
       scenesGenerated: 0,
+      usage: {
+        inputTokens: 0,
+        outputTokens: 0,
+        cacheReadTokens: 0,
+        cacheCreationTokens: 0,
+        reasoningTokens: 0,
+        totalTokens: 0,
+      },
       retryable: false,
       done: false,
     });
@@ -201,7 +209,7 @@ describe('POST /api/generate-classroom', () => {
       {
         requirement: 'Teach photosynthesis',
         materialIds: [],
-        interactive: false,
+        interactive: true,
         taskEngine: false,
         agents: { mode: 'auto' },
         outlineReview: 'auto',
@@ -401,7 +409,6 @@ describe('POST /api/generate-classroom', () => {
       enableTTS: true,
       agentMode: 'default',
       language: 'en-US',
-      interactive: true,
       taskEngine: true,
       agents: { mode: 'preset', agentIds: ['default-1'] },
       outlineReview: 'wait',
@@ -410,14 +417,41 @@ describe('POST /api/generate-classroom', () => {
     });
 
     expect(res.status).toBe(202);
+    // `interactive` is this API's own field now: it stays out of this list and
+    // carries its default into the run.
     expect(mocks.createGenerationRun.mock.calls[0][1]).toEqual({
       requirement: 'Teach photosynthesis',
       materialIds: [],
-      interactive: false,
+      interactive: true,
       taskEngine: false,
       agents: { mode: 'auto' },
       outlineReview: 'auto',
     });
+  });
+
+  it('reads interactive: false as the caller opting out of interactive mode', async () => {
+    const res = await postGenerateClassroom({
+      requirement: 'Teach photosynthesis',
+      interactive: false,
+    });
+
+    expect(res.status).toBe(202);
+    expect(mocks.createGenerationRun.mock.calls[0][1]).toMatchObject({ interactive: false });
+  });
+
+  it('refuses an interactive value that is not a boolean', async () => {
+    const res = await postGenerateClassroom({
+      requirement: 'Teach photosynthesis',
+      interactive: 'yes',
+    });
+
+    expect(res.status).toBe(400);
+    await expect(res.json()).resolves.toEqual({
+      success: false,
+      errorCode: 'INVALID_REQUEST',
+      error: 'interactive must be a boolean',
+    });
+    expect(mocks.createGenerationRun).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -619,7 +653,16 @@ describe('GET /api/generate-classroom/:jobId', () => {
       result: {
         classroomId: 'stage-done',
         url: 'http://localhost/classroom/stage-done',
+        htmlUrl: 'http://localhost/api/generate-classroom/run-AAAAAAAAAAAAAAAA/html',
         scenesCount: 3,
+      },
+      usage: {
+        inputTokens: 0,
+        outputTokens: 0,
+        cacheReadTokens: 0,
+        cacheCreationTokens: 0,
+        reasoningTokens: 0,
+        totalTokens: 0,
       },
       retryable: false,
       done: true,

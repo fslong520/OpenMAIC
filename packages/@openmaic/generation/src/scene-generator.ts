@@ -202,7 +202,11 @@ function inferWidgetType(subject: string, concept: string, designIdea: string): 
   ) {
     return 'visualization3d';
   }
-  if (/game|quiz|practice|练习|游戏|puzzle|match|challenge|挑战/.test(text)) {
+  if (
+    /game|quiz|practice|练习|游戏|puzzle|match|challenge|挑战|drag|sort|拖|分类|排序|配对/.test(
+      text,
+    )
+  ) {
     return 'game';
   }
 
@@ -222,19 +226,35 @@ function buildWidgetOutline(
   switch (widgetType) {
     case 'simulation':
       // Try to extract variables from designIdea
-      const varMatch = config.designIdea.match(/variables|参数|调整|adjust|slider/i);
-      return { ...base, keyVariables: varMatch ? [] : undefined };
+      return {
+        ...base,
+        keyVariables: config.designIdea.match(/variables|参数|调整|adjust|slider/i)
+          ? []
+          : undefined,
+      };
     case 'diagram':
       return { ...base, diagramType: 'flowchart' };
     case 'code':
       return { ...base, language: 'python' };
     case 'game':
-      return { ...base, gameType: 'quiz' };
+      // Never `quiz`: a quiz-shaped game is the disguised multiple-choice this
+      // rule-driven default exists to prevent. The design idea only picks the
+      // flavour among the playable kinds; `action` is the fallback.
+      return { ...base, gameType: inferGameType(config.designIdea) };
     case 'visualization3d':
       return { ...base, visualizationType: 'custom', objects: [] };
     default:
       return base;
   }
+}
+
+/** Rule-driven `gameType` from the legacy design idea; `action` when no kind is named. */
+function inferGameType(designIdea: string): NonNullable<WidgetOutline['gameType']> {
+  const text = designIdea.toLowerCase();
+  if (/puzzle|sort|match|drag|拼|分类|配对|排序|拖/.test(text)) return 'puzzle';
+  if (/strateg|decision|choice|choose|决策|选择|策略/.test(text)) return 'strategy';
+  if (/card|flashcard|记忆|卡片/.test(text)) return 'card';
+  return 'action';
 }
 
 /**
@@ -1593,7 +1613,9 @@ export async function generateWidgetContent(
       promptId = PROMPT_IDS.GAME_CONTENT;
       variables = {
         title: outline.title,
-        gameType: widgetOutline.gameType || 'quiz',
+        // The outline omitted gameType: hand the content model a playable kind,
+        // never the quiz default that turns the page into a multiple choice.
+        gameType: widgetOutline.gameType || 'action',
         description: outline.description,
         keyPoints: (outline.keyPoints || []).join('\n'),
         scoring: { correctPoints: 10, speedBonus: 5 },

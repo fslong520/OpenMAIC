@@ -8,6 +8,11 @@
  */
 
 import { describe, test, expect } from 'vitest';
+import {
+  buildPrompt as buildAppPrompt,
+  PROMPT_IDS as APP_PROMPT_IDS,
+  type PromptId,
+} from '@/lib/prompts';
 import { loadPrompt } from '@openmaic/generation';
 
 describe('interactive listener contracts', () => {
@@ -57,6 +62,45 @@ describe('PBL action workflow', () => {
     expect(prompt?.systemPrompt).toContain('do not invent or rename them');
     expect(prompt?.systemPrompt).not.toContain('available roles');
     expect(prompt?.systemPrompt).not.toContain('select a role');
+  });
+});
+
+describe('interactive outline game floor', () => {
+  const combined = (promptId: PromptId) => {
+    const built = buildAppPrompt(promptId, {
+      requirement: 'Teach the water cycle',
+      pdfContent: 'None',
+      availableImages: 'No images available',
+      userProfile: '',
+      researchContext: 'None',
+      teacherContext: '',
+      hasSourceImages: false,
+      imageEnabled: false,
+      videoEnabled: false,
+      mediaEnabled: false,
+      videoAspectRatios: '',
+    });
+    expect(built).not.toBeNull();
+    return `${built!.system}\n${built!.user}`;
+  };
+
+  test('the interactive prompt makes at least one game a hard rule', () => {
+    const text = combined(APP_PROMPT_IDS.INTERACTIVE_OUTLINES);
+
+    expect(text).toContain('Widget Distribution Guidelines (MANDATORY)');
+    expect(text).toContain('at least one scene with\n`widgetType: "game"`');
+    expect(text).toContain('This is a hard rule, not a preference');
+    expect(text).toContain('a course with no\ngame is an incomplete answer');
+    expect(text).toContain('never "quiz"');
+    // The user-side table keeps the same floor.
+    expect(text).toContain('| game | **Minimum 1 scene** |');
+  });
+
+  test('the task-engine prompt is untouched by the interactive game floor', () => {
+    const text = combined(APP_PROMPT_IDS.TASK_ENGINE_OUTLINES);
+
+    expect(text).not.toContain('Widget Distribution Guidelines (MANDATORY)');
+    expect(text).not.toContain('a course with no\ngame is an incomplete answer');
   });
 });
 
