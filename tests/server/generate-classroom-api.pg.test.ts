@@ -300,7 +300,9 @@ describe.skipIf(!contractUrl)('the headless classroom API on PostgreSQL', () => 
     const { services, analyzed, outlineRequirements } = fakeServices();
     expect(await drive(job.runId, services)).toBe('completed');
     expect(analyzed).toEqual([[materialId]]);
-    expect(outlineRequirements).toEqual([{ requirement: 'Teach photosynthesis from my notes' }]);
+    expect(outlineRequirements).toEqual([
+      { requirement: 'Teach photosynthesis from my notes', interactiveMode: true },
+    ]);
 
     const done = await poll(OWNER_COOKIE, job.jobId);
     expect(done.status).toBe(200);
